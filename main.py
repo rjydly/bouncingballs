@@ -84,6 +84,8 @@ ZERNIO_IG_ID = os.environ.get("ZERNIO_INSTAGRAM_ACCOUNT_ID")
 ZERNIO_FB_ID = os.environ.get("ZERNIO_FACEBOOK_ACCOUNT_ID")
 # Instagram aturat (25/12/2026): el compte ara el fa servir un altre projecte. True per tornar-hi a publicar.
 PUBLICAR_A_INSTAGRAM = False
+# YouTube aturat (25/12/2026). True per tornar-hi a publicar.
+PUBLICAR_A_YOUTUBE = False
 BUFFER_TOKEN = os.environ.get("BUFFER_ACCESS_TOKEN")
 BUFFER_TIKTOK_ID = os.environ.get("BUFFER_TIKTOK_CHANNEL_ID")
 BUFFER_YOUTUBE_ID = os.environ.get("BUFFER_YOUTUBE_CHANNEL_ID")
@@ -536,7 +538,9 @@ def publish_to_buffer(video_url, captions):
             print(f"❌ Error TikTok Buffer: {e}")
 
     # 2. YouTube Shorts
-    if BUFFER_YOUTUBE_ID:
+    if not PUBLICAR_A_YOUTUBE:
+        print("⏸️ YouTube: aturat (PUBLICAR_A_YOUTUBE = False).")
+    elif BUFFER_YOUTUBE_ID:
         youtube_payload = {
             "query": query,
             "variables": {
