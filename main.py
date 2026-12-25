@@ -82,6 +82,8 @@ GITHUB_REPO = os.environ.get("GITHUB_REPO")
 ZERNIO_API_KEY = os.environ.get("ZERNIO_API_KEY")
 ZERNIO_IG_ID = os.environ.get("ZERNIO_INSTAGRAM_ACCOUNT_ID")
 ZERNIO_FB_ID = os.environ.get("ZERNIO_FACEBOOK_ACCOUNT_ID")
+# Instagram aturat (25/12/2026): el compte ara el fa servir un altre projecte. True per tornar-hi a publicar.
+PUBLICAR_A_INSTAGRAM = False
 BUFFER_TOKEN = os.environ.get("BUFFER_ACCESS_TOKEN")
 BUFFER_TIKTOK_ID = os.environ.get("BUFFER_TIKTOK_CHANNEL_ID")
 BUFFER_YOUTUBE_ID = os.environ.get("BUFFER_YOUTUBE_CHANNEL_ID")
@@ -435,9 +437,11 @@ def resolve_simulation_url(mode):
 # 🚀 PUBLISHERS (ZERNIO, BUFFER, BUNDLE.SOCIAL, TELEGRAM)
 # ==============================================================================
 def publish_to_zernio(video_url, captions):
-    if not (ZERNIO_API_KEY and ZERNIO_IG_ID and ZERNIO_FB_ID):
+    if not (ZERNIO_API_KEY and ZERNIO_FB_ID and (ZERNIO_IG_ID or not PUBLICAR_A_INSTAGRAM)):
         print("⚠️ Zernio: Falten credencials. Saltant Instagram i Facebook.")
         return
+    if not PUBLICAR_A_INSTAGRAM:
+        print("⏸️ Instagram: aturat (PUBLICAR_A_INSTAGRAM = False). Només Facebook.")
 
     url = "https://zernio.com/api/v1/posts"
     headers = {
@@ -466,10 +470,13 @@ def publish_to_zernio(video_url, captions):
         ],
         "publishNow": True
     }
+    if not PUBLICAR_A_INSTAGRAM:
+        payload["platforms"] = [p for p in payload["platforms"] if p["platform"] != "instagram"]
+    xarxes = " & ".join(p["platform"].capitalize() for p in payload["platforms"])
     try:
         res = requests.post(url, json=payload, headers=headers, timeout=60)
         if res.status_code in [200, 201]:
-            print("✅ Instagram & Facebook: Publicats amb èxit via Zernio!")
+            print(f"✅ {xarxes}: Publicat amb èxit via Zernio!")
         else:
             print(f"❌ Error Zernio ({res.status_code}): {res.text}")
     except Exception as e:
