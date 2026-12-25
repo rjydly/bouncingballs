@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>BounceLab · polyrhythm</title>
+  <link rel="stylesheet" href="lib/engine.css">
+</head>
+<body>
+  <canvas id="canvas"></canvas>
+  <script src="lib/engine.js"></script>
+  <script>
+    // POLYRHYTHM: cada bola fa un nombre enter de voltes diferent en el mateix cicle.
+    // Es desfasen, dibuixen figures i a l'últim segon tornen a coincidir totes (bucle perfecte).
+    const { run, W, TAU, hsl, lerp, degree } = BounceLab;
+    run({
+      trail: true, bloom: 0.6,
+      create(rng, api) {
+        const style = rng.pick(['arcs', 'orbits', 'lanes']);
+        const T = 36, N = style === 'arcs' ? 15 : 18, base = rng.int(14, 18);
+        const scale = rng.pick(['pentatonic', 'minorPent', 'dreamy']), inst = rng.pick(['kalimba', 'bell', 'marimba']);
+        // cicles[i]: la bola de dins va més ràpida
+        const balls = Array.from({ length: N }, (_, i) => ({ i, f: i / (N - 1), n: base + (N - 1 - i), glow: 0, last: 0, x: 0, y: 0 }));
+        const cx = W / 2, cy = style === 'arcs' ? 1300 : 990;
+        const rad = b => style === 'arcs' ? lerp(80, 485, b.f) : lerp(75, 480, b.f);
+        const laneW = 940 / N, top = 480, bot = 1500;
+        let clock = 0;
+
+        function place(b, t) {
+          const p = (t / T) * b.n;
+          if (style === 'arcs') {                          // va i ve sobre el semicercle
+            const u = p % 2, k = u < 1 ? u : 2 - u, a = Math.PI + k * Math.PI;
+            b.x = cx + Math.cos(a) * rad(b); b.y = cy + Math.sin(a) * rad(b);
+          } else if (style === 'orbits') {
+            const a = -Math.PI / 2 + p * TAU; b.x = cx + Math.cos(a) * rad(b); b.y = cy + Math.sin(a) * rad(b);
+          } else {                                          // botigues parabòlics sobre el terra
+            const u = p % 1; b.x = 70 + laneW * (b.i + 0.5); b.y = bot - 4 * u * (1 - u) * (bot - top) * lerp(0.72, 1, b.f);
+          }
+          return Math.floor(p + 1e-6);
+        }
+        balls.forEach(b => place(b, 0));
+        return {
+          step(dt, t) {
+            clock = Math.min(T, t + dt);
+            for (const b of balls) {
+              const k = place(b, clock); b.glow *= 0.92;
+              if (k > b.last) {
+                b.last = k; b.glow = 1;
+                api.note(degree(scale, N - 1 - b.i, 50), { x: b.x, vel: 0.62, inst });
+                api.wave(b.x, style === 'lanes' ? bot : b.y, api.hue(b.f), 46, 5);
+              }
+            }
+            if (clock >= T && !api.finished) {
+              api.flash(0.35); api.shake(14);
+              [0, 2, 4, 7].forEach(d => api.note(degree(scale, d, 50), { inst: 'bell', vel: 0.9 }));
+              balls.forEach(b => api.burst(b.x, b.y, api.hue(b.f), 8, 500));
+              api.finish(1.5);
+            }
+          },
+          draw(g) {
+            api.fadeTrail(0.09);
+            for (const b of balls) {
+              api.tctx.fillStyle = hsl(api.hue(b.f), 100, 60, 0.55);
+              api.tctx.beginPath(); api.tctx.arc(b.x, b.y, 8, 0, TAU); api.tctx.fill();
+            }
+            g.lineCap = 'round';
+            for (const b of balls) {
+              g.strokeStyle = hsl(api.hue(b.f), 90, 45 + b.glow * 35, 0.32 + b.glow * 0.68); g.lineWidth = 3 + b.glow * 6;
+              g.beginPath();
+              if (style === 'arcs') g.arc(cx, cy, rad(b), Math.PI, TAU);
+              else if (style === 'orbits') g.arc(cx, cy, rad(b), 0, TAU);
+              else { g.moveTo(b.x - laneW * 0.4, bot + 22); g.lineTo(b.x + laneW * 0.4, bot + 22); }
+              g.stroke();
+            }
+            g.lineWidth = 5; g.strokeStyle = 'rgba(255,255,255,.85)'; g.beginPath();
+            if (style === 'arcs') { g.moveTo(cx - 510, cy); g.lineTo(cx + 510, cy); }
+            if (style === 'orbits') { g.moveTo(cx, cy - 45); g.lineTo(cx, cy - 510); }
+            g.stroke();
+            if (style !== 'lanes') {                        // fil que uneix les boles: fa visible la figura
+              g.lineWidth = 3; g.strokeStyle = 'rgba(255,255,255,.22)'; g.beginPath();
+              balls.forEach(b => g.lineTo(b.x, b.y)); g.stroke();
+            }
+            balls.forEach(b => api.ball(g, b.x, b.y, 17 + b.glow * 7, api.hue(b.f)));
+          },
+          hud(g) {
+            api.text(g, 'WAIT FOR THE SYNC', W / 2, 270, 68);
+            const left = Math.max(0, T - clock);
+            api.text(g, left > 0 ? `PERFECT IN ${left.toFixed(1)}s` : 'PERFECT', W / 2, 352, 42, hsl(api.hue(0.5), 100, 75), 800);
+          },
+          report: () => ({ finalBalls: N })
+        };
+      }
+    });
+  </script>
+</body>
+</html>

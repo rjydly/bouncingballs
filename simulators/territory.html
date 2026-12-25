@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>BounceLab · territory</title>
+  <link rel="stylesheet" href="lib/engine.css">
+</head>
+<body>
+  <canvas id="canvas"></canvas>
+  <script src="lib/engine.js"></script>
+  <script>
+    // TERRITORY: 2-4 equips es roben caselles. Qui en té més al final guanya.
+    const { run, W, TAU, hsl, degree } = BounceLab;
+    run({
+      bloom: 0.32, watermarkY: 1740,
+      create(rng, api) {
+        const TEAMS = rng.shuffle([
+          { name: 'CYAN', hue: 188 }, { name: 'PINK', hue: 328 }, { name: 'LIME', hue: 110 },
+          { name: 'GOLD', hue: 46 }, { name: 'PURPLE', hue: 272 }, { name: 'RED', hue: 2 }
+        ]).slice(0, rng.pick([2, 3, 4, 4]));
+        const C = 40, COLS = 24, ROWS = 28, X0 = 60, Y0 = 470, r = 17, END = 34, K = TEAMS.length;
+        const owner = new Uint8Array(COLS * ROWS), glow = new Float32Array(COLS * ROWS), count = new Array(K).fill(0);
+        for (let y = 0; y < ROWS; y++) for (let x = 0; x < COLS; x++) {
+          const o = K === 2 ? (x < COLS / 2 ? 0 : 1) : K === 3 ? Math.floor(y / ROWS * 3 * 0.9999) : (x < COLS / 2 ? 0 : 1) + (y < ROWS / 2 ? 0 : 2);
+          owner[y * COLS + x] = o; count[o]++;
+        }
+        const home = i => K === 2 ? [i ? 0.75 : 0.25, 0.5] : K === 3 ? [0.5, (i + 0.5) / 3] : [i % 2 ? 0.75 : 0.25, i > 1 ? 0.75 : 0.25];
+        const spawn = (i, x, y) => { const a = rng.range(0, TAU); return { team: i, x, y, vx: Math.cos(a), vy: Math.sin(a), tail: [] }; };
+        const balls = TEAMS.map((_, i) => { const [u, v] = home(i); return spawn(i, X0 + u * COLS * C, Y0 + v * ROWS * C); });
+        for (let i = 0; i < K; i++) balls.push(spawn(i, balls[i].x, balls[i].y));
+        let speed = 1250, winner = null, waveNo = 0, cool = new Array(K).fill(0);
+        const lead = () => count.indexOf(Math.max(...count));
+
+        return {
+          step(dt, t) {
+            for (let i = 0; i < glow.length; i++) glow[i] *= 0.9;
+            for (let i = 0; i < K; i++) cool[i] -= dt;
+            if (winner !== null) return;
+            speed = 1250 + t * 24;
+            if (t > (waveNo + 1) * 9 && waveNo < 3) {        // cada 9 s, una bola més per equip
+              waveNo++;
+              for (let i = 0; i < K; i++) { const m = balls.find(b => b.team === i); if (m) balls.push(spawn(i, m.x, m.y)); }
+              api.popup('+1 BALL', W / 2, 980, 50, 110); api.shake(12); api.note(38, { inst: 'boom', vel: 0.8 });
+            }
+            const SUB = 5, h = dt / SUB;
+            for (let s = 0; s < SUB; s++) for (const b of balls) {
+              const n = Math.hypot(b.vx, b.vy); b.vx /= n; b.vy /= n;
+              b.x += b.vx * speed * h; b.y += b.vy * speed * h;
+              if (b.x < X0 + r) { b.x = X0 + r; b.vx = Math.abs(b.vx); } if (b.x > X0 + COLS * C - r) { b.x = X0 + COLS * C - r; b.vx = -Math.abs(b.vx); }
+              if (b.y < Y0 + r) { b.y = Y0 + r; b.vy = Math.abs(b.vy); } if (b.y > Y0 + ROWS * C - r) { b.y = Y0 + ROWS * C - r; b.vy = -Math.abs(b.vy); }
+              for (let q = 0; q < 8; q++) {
+                const a = q * TAU / 8, ca = Math.cos(a), sa = Math.sin(a);
+                const tx = Math.floor((b.x + ca * r - X0) / C), ty = Math.floor((b.y + sa * r - Y0) / C);
+                if (tx < 0 || ty < 0 || tx >= COLS || ty >= ROWS) continue;
+                const id = ty * COLS + tx;
+                if (owner[id] === b.team) continue;
+                for (const [ox, oy] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]) {   // cada impacte conquereix una creu
+                  const cx = tx + ox, cy = ty + oy; if (cx < 0 || cy < 0 || cx >= COLS || cy >= ROWS) continue;
+                  const c = cy * COLS + cx; if (owner[c] === b.team) continue;
+                  count[owner[c]]--; count[b.team]++; owner[c] = b.team; glow[c] = 1;
+                }
+                if (Math.abs(ca) > Math.abs(sa)) b.vx = -Math.sign(ca) * Math.abs(b.vx); else b.vy = -Math.sign(sa) * Math.abs(b.vy);
+                const j = rng.range(-0.12, 0.12), vx = b.vx; b.vx += -b.vy * j; b.vy += vx * j;
+                if (cool[b.team] <= 0) {
+                  cool[b.team] = 0.09;
+                  api.note(degree('pentatonic', b.team * 2 + (id % 5), 52), { x: b.x, vel: 0.5, inst: ['marimba', 'kalimba', 'pluck', 'marimba'][b.team] });
+                }
+              }
+            }
+            if (t > END) {
+              winner = lead(); api.flash(0.35); api.shake(20);
+              for (let i = 0; i < 26; i++) api.burst(api.fx.range(100, 980), api.fx.range(520, 1500), TEAMS[winner].hue, 8, 600);
+              [0, 2, 4, 5, 7].forEach(d => api.note(degree('pentatonic', d, 57), { inst: 'bell', vel: 0.8 }));
+              api.note(33, { inst: 'boom', vel: 1 }); api.finish(2.4);
+            }
+          },
+          draw(g) {
+            for (let id = 0; id < owner.length; id++) {
+              const tm = TEAMS[owner[id]], x = X0 + (id % COLS) * C, y = Y0 + Math.floor(id / COLS) * C, k = glow[id];
+              const dim = winner !== null && owner[id] !== winner;
+              g.fillStyle = hsl(tm.hue, dim ? 25 : 78, dim ? 12 : 30 + k * 45);
+              const p = 1.5 - k * 3; g.beginPath(); g.roundRect(x + p, y + p, C - 2 * p, C - 2 * p, 7); g.fill();
+            }
+            for (const b of balls) {
+              b.tail.push([b.x, b.y]); if (b.tail.length > 9) b.tail.shift();
+              b.tail.forEach(([x, y], i) => { g.globalAlpha = i / 16; g.fillStyle = '#fff'; g.beginPath(); g.arc(x, y, r * (0.4 + i / 16), 0, TAU); g.fill(); });
+              g.globalAlpha = 1; g.fillStyle = '#fff'; g.beginPath(); g.arc(b.x, b.y, r + 3, 0, TAU); g.fill();
+              api.ball(g, b.x, b.y, r, TEAMS[b.team].hue);
+            }
+          },
+          hud(g, t) {
+            if (winner !== null) api.text(g, `${TEAMS[winner].name} WINS!`, W / 2, 275, 96, hsl(TEAMS[winner].hue, 100, 70));
+            else { api.text(g, 'PICK A COLOR', W / 2, 262, 76); }
+            const total = COLS * ROWS; let x = X0; const y = 372, w = COLS * C;
+            TEAMS.forEach((tm, i) => {
+              const s = w * count[i] / total;
+              g.fillStyle = hsl(tm.hue, 85, 50); g.beginPath(); g.roundRect(x + 2, y, Math.max(0, s - 4), 62, 12); g.fill();
+              if (s > 90) api.text(g, `${Math.round(100 * count[i] / total)}%`, x + s / 2, y + 32, 34, '#fff', 800);
+              x += s;
+            });
+            if (winner === null) api.text(g, Math.max(0, Math.ceil(END - t)) + '', W / 2, 1660, 74);
+          },
+          report: () => ({ winnerName: TEAMS[winner ?? lead()].name, finalBalls: count[winner ?? lead()] })
+        };
+      }
+    });
+  </script>
+</body>
+</html>

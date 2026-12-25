@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>BounceLab · shatter</title>
+  <link rel="stylesheet" href="lib/engine.css">
+</head>
+<body>
+  <canvas id="canvas"></canvas>
+  <script src="lib/engine.js"></script>
+  <script>
+    // SHATTER: túnel d'anells que es tanca. Cada escapada en trenca un; encadenar-ne fa COMBO.
+    const { run, W, TAU, hsl, clamp, degree } = BounceLab;
+    run({
+      trail: true, bloom: 0.5, duration: [24, 42], attempts: 120,
+      create(rng, api) {
+        const cx = W / 2, cy = 960, r = 19, G = 1500, N = rng.pick([30, 36, 42]), R0 = rng.range(215, 250), GAP = rng.range(21, 25);
+        const spin = rng.sign() * rng.range(0.7, 1.1), twist = rng.range(0.05, 0.16) * rng.sign(), width = rng.range(0.78, 0.95);
+        const two = rng.next() < 0.5, scale = rng.pick(['pentatonic', 'minorPent', 'hirajoshi']);
+        const rings = Array.from({ length: N }, (_, i) => ({ i, rad: R0 + i * GAP, a: rng.range(0, 0.2) + i * twist, f: i / N, hit: 0 }));
+        const balls = Array.from({ length: two ? 2 : 1 }, (_, i) => { const a = rng.range(0, TAU); return { x: cx + (i ? 60 : -60) * (two ? 1 : 0), y: cy, vx: Math.cos(a) * 700, vy: Math.sin(a) * 700, f: i * 0.5 }; });
+        let broken = 0, combo = 0, lastBreak = -9;
+        return {
+          step(dt, t) {
+            for (const g of rings) { g.a += spin * (1 + g.i * 0.006) * dt; g.hit *= 0.9; const goal = R0 + (g.i - broken) * GAP; g.rad += (goal - g.rad) * Math.min(1, dt * 9); }
+            const SUB = 6, h = dt / SUB;
+            for (let s = 0; s < SUB; s++) for (const b of balls) {
+              b.vy += G * h; b.x += b.vx * h; b.y += b.vy * h;
+              const ring = rings[0]; if (!ring) continue;
+              const dx = b.x - cx, dy = b.y - cy, d = Math.hypot(dx, dy) || 1; if (d < ring.rad - r) continue;
+              const nx = dx / d, ny = dy / d;
+              let da = (Math.atan2(dy, dx) - ring.a) % TAU; if (da > Math.PI) da -= TAU; if (da < -Math.PI) da += TAU;
+              if (Math.abs(da) < width / 2 - r / ring.rad * 0.6) {
+                rings.shift(); broken++; combo = t - lastBreak < 0.55 ? combo + 1 : 1; lastBreak = t;
+                const hue = api.hue(ring.f);
+                api.shardArc(cx, cy, ring.rad, ring.a + width / 2, ring.a - width / 2 + TAU, hue, 26);
+                api.burst(b.x, b.y, hue, 14, 520); api.shake(5 + combo * 2.5);
+                api.note(degree(scale, Math.floor(broken / 3) + combo, 50), { x: b.x, inst: 'bell', vel: 0.75 }); api.note(60, { x: b.x, inst: 'shatter', vel: 0.45 });
+                if (combo >= 3) api.popup(`COMBO x${combo}`, cx, cy - 60, hue, 60 + combo * 6);
+                if (!rings.length) {
+                  api.flash(0.6); api.shake(26); for (let i = 0; i < 16; i++) api.burst(cx, cy, api.hue(i / 16), 12, 1100);
+                  api.note(33, { inst: 'boom', vel: 1 }); [0, 2, 4, 7].forEach(i => api.note(degree(scale, i, 62), { inst: 'bell', vel: 0.9 })); api.finish(1.8);
+                }
+                continue;
+              }
+              const vn = b.vx * nx + b.vy * ny; b.x = cx + nx * (ring.rad - r); b.y = cy + ny * (ring.rad - r);
+              if (vn <= 0) continue;
+              b.vx -= 2 * vn * nx; b.vy -= 2 * vn * ny;
+              const j = rng.range(-0.2, 0.2), c = Math.cos(j), q = Math.sin(j); let vx = b.vx * c - b.vy * q, vy = b.vx * q + b.vy * c;
+              if (-(vx * nx + vy * ny) < 420) { vx -= nx * 420; vy -= ny * 420; }
+              const sp = clamp(Math.hypot(vx, vy), 900, 1250), k = sp / Math.hypot(vx, vy); b.vx = vx * k; b.vy = vy * k;
+              ring.hit = 1; api.note(degree(scale, broken % 5, 50), { x: b.x, inst: 'marimba', vel: 0.55 });
+            }
+            if (two && balls.length === 2) {                // xoc elàstic entre les dues boles
+              const [p, q] = balls, dx = q.x - p.x, dy = q.y - p.y, d = Math.hypot(dx, dy);
+              if (d < 2 * r && d > 0) { const nx = dx / d, ny = dy / d, v = (p.vx - q.vx) * nx + (p.vy - q.vy) * ny; if (v > 0) { p.vx -= v * nx; p.vy -= v * ny; q.vx += v * nx; q.vy += v * ny; } }
+            }
+          },
+          draw(g) {
+            api.fadeTrail(0.12);
+            g.lineCap = 'round';
+            for (let i = rings.length - 1; i >= 0; i--) {
+              const o = rings[i]; if (o.rad > 1150) continue;
+              g.lineWidth = 9 + o.hit * 7; g.strokeStyle = hsl(api.hue(o.f), 100, 56 + o.hit * 36, clamp(1.05 - i * 0.022, 0.25, 1));
+              g.beginPath(); g.arc(cx, cy, o.rad, o.a + width / 2, o.a - width / 2 + TAU); g.stroke();
+            }
+            for (const b of balls) {
+              const hue = api.hue(b.f) + 40; api.tctx.strokeStyle = hsl(hue, 100, 62, 0.8); api.tctx.lineWidth = r * 1.5; api.tctx.lineCap = 'round';
+              api.tctx.beginPath(); api.tctx.moveTo(b.px ?? b.x, b.py ?? b.y); api.tctx.lineTo(b.x, b.y); api.tctx.stroke(); b.px = b.x; b.py = b.y;
+              g.fillStyle = '#fff'; g.beginPath(); g.arc(b.x, b.y, r + 3, 0, TAU); g.fill(); api.ball(g, b.x, b.y, r, hue);
+            }
+          },
+          hud(g) {
+            api.text(g, rings.length ? 'CAN IT BREAK THEM ALL?' : 'FREE!', W / 2, 275, rings.length ? 62 : 110);
+            if (rings.length) api.text(g, `${rings.length}`, W / 2, 1560, 96, hsl(api.hue(broken / N), 100, 75));
+          },
+          report: () => ({ frozenCount: N, finalBalls: N, winnerName: '1' })
+        };
+      }
+    });
+  </script>
+</body>
+</html>

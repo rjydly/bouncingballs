@@ -168,13 +168,6 @@
       while (frame < maxFrames) {
         frame++;
 
-        // Rotació anells
-        for (let i = 0; i < testRings.length; i++) {
-          if (testRings[i].alive) {
-            testRings[i].gapAngle = (testRings[i].gapAngle + testRings[i].speed) % (Math.PI * 2);
-          }
-        }
-
         for (let s = 0; s < SUB_STEPS; s++) {
           for (let b = 0; b < testBalls.length; b++) {
             const ball = testBalls[b];
@@ -247,6 +240,12 @@
               b2.x += cnx * sep; b2.y += cny * sep;
             }
           }
+        }
+
+        // Rotació dels anells al final del pas, igual que a updatePhysics(): amb un altre
+        // ordre la partida real divergeix de la prevista
+        for (const ring of testRings) {
+          if (ring.alive) ring.gapAngle = (ring.gapAngle + ring.speed) % (Math.PI * 2);
         }
       }
 

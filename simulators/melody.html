@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>BounceLab · melody</title>
+  <link rel="stylesheet" href="lib/engine.css">
+</head>
+<body>
+  <canvas id="canvas"></canvas>
+  <script src="lib/engine.js"></script>
+  <script>
+    // MELODY: la bola toca una cançó. Les parets es col·loquen EXACTAMENT on la bola serà
+    // quan soni cada nota (cerca amb retrocés), i la càmera la segueix pel laberint.
+    // Totes les melodies són de domini públic.
+    const { run, W, H, TAU, hsl, clamp, lerp } = BounceLab;
+
+    // Notació: "nota:durada" en temps de negra. Sense durada, 0.5.
+    const NOTE = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
+    const parse = s => s.trim().split(/\s+/).map(tok => {
+      const [n, d] = tok.split(':'), m = n.match(/^([A-G])(#|b)?(\d)$/);
+      return { midi: 12 * (+m[3] + 1) + NOTE[m[1]] + (m[2] === '#' ? 1 : m[2] === 'b' ? -1 : 0), beats: d ? +d : 0.5 };
+    });
+    const up = (notes, k) => notes.map(n => ({ ...n, midi: n.midi + k }));
+
+    const kingA = parse(`B3 C#4 D4 E4 F#4 D4 F#4:1 F4 C#4 F4:1 E4 C4 E4:1
+                         B3 C#4 D4 E4 F#4 D4 F#4 B4 A4 F#4 D4 F#4 A4:2`);
+    const kingB = parse(`F#4 G#4 A#4 B4 C#5 A#4 C#5:1 D5 A#4 D5:1 C#5 A#4 C#5:1
+                         F#4 G#4 A#4 B4 C#5 A#4 C#5:1 D5 A#4 D5:1 C#5:2`);
+    const joy1 = parse(`E4:1 E4:1 F4:1 G4:1 G4:1 F4:1 E4:1 D4:1 C4:1 C4:1 D4:1 E4:1 E4:1.5 D4 D4:2`);
+    const joy2 = parse(`E4:1 E4:1 F4:1 G4:1 G4:1 F4:1 E4:1 D4:1 C4:1 C4:1 D4:1 E4:1 D4:1.5 C4 C4:2`);
+    const joyB = parse(`D4:1 D4:1 E4:1 C4:1 D4:1 E4 F4 E4:1 C4:1 D4:1 E4 F4 E4:1 D4:1 C4:1 D4:1 G3:2`);
+    const elise = parse(`E5 D#5 E5 D#5 E5 B4 D5 C5 A4:1.5 C4 E4 A4 B4:1.5 E4 G#4 B4 C5:1.5 E4
+                         E5 D#5 E5 D#5 E5 B4 D5 C5 A4:1.5 C4 E4 A4 B4:1.5 E4 C5 B4 A4:2`);
+    const eliseB = parse(`B4 C5 D5 E5:1.5 G4 F5 E5 D5:1.5 F4 E5 D5 C5:1.5 E4 D5 C5 B4:1.5`);
+    const bell = k => [{ midi: 70 + k, beats: 1 }, { midi: 69 + k, beats: 0.5 }, { midi: 70 + k, beats: 0.5 }, { midi: 67 + k, beats: 1 }];
+    const jingle1 = parse(`E4 E4 E4:1 E4 E4 E4:1 E4 G4 C4:0.75 D4:0.25 E4:2 F4 F4 F4:0.75 F4:0.25 F4 E4 E4 E4:0.5 E4 D4 D4 E4 D4:1 G4:1`);
+    const jingle2 = parse(`E4 E4 E4:1 E4 E4 E4:1 E4 G4 C4:0.75 D4:0.25 E4:2 F4 F4 F4:0.75 F4:0.25 F4 E4 E4 E4:0.5 G4 G4 F4 D4 C4:2`);
+
+    const SONGS = [
+      // accel: multiplicador de tempo al final (Grieg accelera fins al caos)
+      { title: 'IN THE HALL OF THE MOUNTAIN KING', bpm: 112, accel: 2.0, notes: [...kingA, ...kingB, ...up(kingA, 12), ...up(kingB, 12), ...up(kingA, 12)], inst: 'pluck' },
+      { title: 'ODE TO JOY', bpm: 132, accel: 1.35, notes: [...joy1, ...joy2, ...joyB, ...joy2], up: 12, inst: 'marimba' },
+      { title: 'FÜR ELISE', bpm: 88, accel: 1.0, notes: [...elise, ...eliseB, ...elise.slice(0, 35)], inst: 'kalimba' },
+      { title: 'CAROL OF THE BELLS', bpm: 170, accel: 1.15, notes: [0, 0, 0, 0, 12, 12, 12, 12, 7, 7, 5, 5, 3, 3, 0, 0, 12, 12, 12, 12, 0, 0].flatMap(bell).concat([{ midi: 67, beats: 3 }]), inst: 'bell', months: [11, 12] },
+      { title: 'JINGLE BELLS', bpm: 116, accel: 1.35, notes: [...jingle1, ...jingle2, ...up(jingle1, 12), ...up(jingle2, 12)], up: 12, inst: 'bell', months: [12] }
+    ];
+
+    run({
+      bloom: 0.42,
+      create(rng, api) {
+        const month = new Date().getMonth() + 1, r = 26, TH = 16, PAD = 10;
+        const song = rng.pick(SONGS.filter(s => !s.months || s.months.includes(month)));
+
+        // 1. Instants exactes de cada nota
+        const notes = []; let t = 0.55; const total = song.notes.reduce((a, n) => a + n.beats, 0); let beat = 0;
+        for (const n of song.notes) {
+          notes.push({ t, midi: n.midi + (song.up || 0) });
+          const u = beat / total; t += n.beats * 60 / (song.bpm * lerp(1, song.accel, u * u)); beat += n.beats;
+        }
+
+        // 2. Cerca del camí: a cada nota la bola inverteix vx o vy; es descarta si alguna paret talla el recorregut
+        const overlap = (p, q) => p[0] < q[2] && p[2] > q[0] && p[1] < q[3] && p[3] > q[1];
+        function solve(speed) {
+          const V = speed * Math.SQRT1_2, pts = [{ x: 0, y: 0 }], walls = [], swept = [];
+          let dir = { x: rng.sign(), y: 1 }, budget = 60000;
+          const box = (a, b, m) => [Math.min(a.x, b.x) - m, Math.min(a.y, b.y) - m, Math.max(a.x, b.x) + m, Math.max(a.y, b.y) + m];
+          // El recorregut és diagonal: es comprova per trams curts per no sobreestimar-ne la caixa
+          const pieces = (a, b) => { const k = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / 30)); return Array.from({ length: k }, (_, i) => box({ x: lerp(a.x, b.x, i / k), y: lerp(a.y, b.y, i / k) }, { x: lerp(a.x, b.x, (i + 1) / k), y: lerp(a.y, b.y, (i + 1) / k) }, r - 1)); };
+          function wallAt(p, d, axis) {
+            const L = 40, o = r + TH / 2;
+            return axis === 'x' ? { x: p.x + d.x * o, y: p.y, w: TH, h: L * 2, nx: d.x, ny: 0 } : { x: p.x, y: p.y + d.y * o, w: L * 2, h: TH, nx: 0, ny: d.y };
+          }
+          const wb = (w, m) => [w.x - w.w / 2 - m, w.y - w.h / 2 - m, w.x + w.w / 2 + m, w.y + w.h / 2 + m];
+          const stack = []; let i = 0, ds = dir;
+          const extend = () => {
+            const dt = notes[i].t - (i ? notes[i - 1].t : 0), a = pts[i], b = { x: a.x + ds.x * V * dt, y: a.y + ds.y * V * dt };
+            return { b, segs: pieces(a, b) };
+          };
+          const first = extend(); pts.push(first.b); swept.push(first.segs);
+          // options[i]: eixos per provar a la nota i
+          const options = () => rng.shuffle(['x', 'y', 'y'].filter((v, k, s) => s.indexOf(v) === k));
+          stack.push({ opts: options(), d: ds });
+          while (stack.length && budget-- > 0) {
+            const top = stack[stack.length - 1], n = stack.length - 1;
+            if (!top.opts.length) { stack.pop(); if (!stack.length) return null; walls.length = stack.length - 1; pts.length = stack.length + 1; swept.length = stack.length; continue; }
+            const axis = top.opts.pop(), p = pts[n + 1], w = wallAt(p, top.d, axis), wbox = wb(w, 0);
+            walls.length = n; pts.length = n + 2; swept.length = n + 1;
+            if (swept.some(s => s.some(q => overlap(q, wbox)))) continue;
+            if (n > 0 && walls.some(o => overlap(wb(o, PAD), wbox))) continue;
+            const nd = axis === 'x' ? { x: -top.d.x, y: top.d.y } : { x: top.d.x, y: -top.d.y };
+            walls.push(w);
+            if (n === notes.length - 1) return { pts, walls };
+            const dt = notes[n + 1].t - notes[n].t, b = { x: p.x + nd.x * V * dt, y: p.y + nd.y * V * dt }, segs = pieces(p, b);
+            if (walls.some(o => { const q = wb(o, 0); return segs.some(s => overlap(s, q)); })) { walls.pop(); continue; }
+            pts.push(b); swept.push(segs); stack.push({ opts: options(), d: nd });
+          }
+          return null;
+        }
+        let maze = null, SPEED = 760;
+        for (let k = 0; k < 60 && !maze; k++) { SPEED = rng.range(700, 980); maze = solve(SPEED); }
+        if (!maze) throw new Error('melody: cap camí vàlid');
+        const { pts, walls } = maze;
+
+        const p = { x: 0, y: 0 }, tail = []; let k = 0, squash = 0, clock = 0;
+        api.cam.x = 0; api.cam.y = 0;
+        const segT = i => (i ? notes[i - 1].t : 0);
+        function at(t) { let i = k; while (i < notes.length && notes[i].t < t) i++; i = Math.min(i, notes.length - 1); const u = clamp((t - segT(i)) / (notes[i].t - segT(i)), 0, 1); return { x: lerp(pts[i].x, pts[i + 1].x, u), y: lerp(pts[i].y, pts[i + 1].y, u) }; }
+        const carve = new Path2D(); pts.forEach(q => carve.lineTo(q.x, q.y));
+
+        return {
+          step(dt, t) {
+            clock = t + dt; squash *= 0.88;
+            while (k < notes.length && notes[k].t <= clock) {
+              const w = walls[k]; w.on = 1; w.lit = true; const f = k / notes.length;
+              api.note(notes[k].midi, { inst: song.inst, vel: 0.95 });
+              if (k % 4 === 0) api.note(notes[k].midi - 24, { inst: 'bass', vel: 0.4 });
+              api.burst(pts[k + 1].x + w.nx * r, pts[k + 1].y + w.ny * r, api.hue(f), 12, 380); api.wave(pts[k + 1].x, pts[k + 1].y, api.hue(f), 95, 6);
+              squash = 1; k++;
+              if (k === notes.length) { api.flash(0.3); api.shake(16); for (let i = 0; i < 10; i++) api.burst(pts[k].x, pts[k].y, api.hue(i / 10), 14, 900); api.note(notes[k - 1].midi - 12, { inst: 'bell', vel: 0.7 }); api.finish(1.9); }
+            }
+            Object.assign(p, at(clock)); tail.push({ ...p }); if (tail.length > 26) tail.shift();
+            for (const w of walls) if (w.on) w.on *= 0.93;
+            const ahead = at(clock + 0.25), c = api.cam;           // la càmera s'anticipa una mica
+            c.x += (ahead.x - c.x) * dt * 3.4; c.y += (ahead.y - 20 - c.y) * dt * 3.4; c.zoom += ((api.finished ? 0.62 : 1.25) - c.zoom) * dt * 1.6;
+          },
+          draw(g) {
+            const z = api.cam.zoom, vx = api.cam.x - W / 2 / z - 40, vy = api.cam.y - H / 2 / z - 40, vw = W / z + 80, vh = H / z + 80, f = k / notes.length;
+            const grd = g.createLinearGradient(vx, vy, vx + vw, vy + vh); grd.addColorStop(0, hsl(api.hue(f * 0.8), 70, 34)); grd.addColorStop(1, hsl(api.hue(f * 0.8 + 0.25), 75, 22));
+            g.fillStyle = grd; g.fillRect(vx, vy, vw, vh);
+            g.lineJoin = 'round'; g.lineCap = 'round';                // el passadís excavat
+            g.strokeStyle = 'rgba(255,255,255,.16)'; g.lineWidth = 132; g.stroke(carve); g.strokeStyle = '#07070f'; g.lineWidth = 122; g.stroke(carve);
+            walls.forEach((w, i) => {
+              if (w.x < vx - 60 || w.x > vx + vw + 60 || w.y < vy - 60 || w.y > vy + vh + 60) return;
+              const o = w.on || 0, push = o * 11; g.fillStyle = w.lit ? hsl(api.hue(i / notes.length), 100, 60 + o * 35) : 'rgba(255,255,255,.4)';
+              g.beginPath(); g.roundRect(w.x - w.w / 2 + w.nx * push, w.y - w.h / 2 + w.ny * push, w.w, w.h, 8); g.fill();
+            });
+            tail.forEach((q, i) => { g.globalAlpha = i / tail.length * 0.5; g.fillStyle = hsl(api.hue(f) + i * 3, 100, 65); g.beginPath(); g.arc(q.x, q.y, r * (0.25 + 0.65 * i / tail.length), 0, TAU); g.fill(); });
+            g.globalAlpha = 1; g.fillStyle = '#fff'; g.beginPath(); g.arc(p.x, p.y, r * (1 + squash * 0.16) + 1, 0, TAU); g.fill(); api.ball(g, p.x, p.y, r * (0.86 + squash * 0.14), api.hue(f) + 30);
+          },
+          hud(g) {
+            const size = song.title.length > 20 ? 42 : 64;
+            g.fillStyle = 'rgba(5,5,14,.78)'; g.beginPath(); g.roundRect(70, 195, W - 140, 182, 36); g.fill();
+            api.text(g, 'THE BALL PLAYS', W / 2, 250, 60); api.text(g, song.title, W / 2, 322, size, hsl(api.hue(0.5), 100, 78));
+            g.fillStyle = 'rgba(255,255,255,.25)'; g.beginPath(); g.roundRect(240, 1590, 600, 12, 6); g.fill(); g.fillStyle = '#fff'; g.beginPath(); g.roundRect(240, 1590, Math.max(12, 600 * k / notes.length), 12, 6); g.fill();
+          },
+          report: () => ({ winnerName: song.title, finalBalls: notes.length })
+        };
+      }
+    });
+  </script>
+</body>
+</html>

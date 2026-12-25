@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>BounceLab · strings</title>
+  <link rel="stylesheet" href="lib/engine.css">
+</head>
+<body>
+  <canvas id="canvas"></canvas>
+  <script src="lib/engine.js"></script>
+  <script>
+    // STRINGS: cada rebot clava un fil a la paret que queda lligat a la bola.
+    const { run, W, TAU, hsl, clamp, degree } = BounceLab;
+    run({
+      bloom: 0.55, duration: [24, 38],
+      create(rng, api) {
+        const cx = W / 2, cy = 970, R = 465, r = 24, GOAL = rng.pick([80, 90, 100]);
+        const scale = rng.pick(['pentatonic', 'minorPent', 'hirajoshi']);
+        const a0 = rng.range(0, TAU), G = 900;
+        const b = { x: cx + rng.range(-120, 120), y: cy - 120, vx: Math.cos(a0) * 1100, vy: Math.sin(a0) * 1100 };
+        const anchors = []; let ring = 0, snapped = false;
+        return {
+          step(dt) {
+            for (const a of anchors) a.pluck *= 0.94;
+            ring *= 0.92;
+            if (snapped) { b.vy += G * dt; b.x += b.vx * dt; b.y += b.vy * dt; return; }
+            for (let s = 0; s < 4; s++) {
+              const h = dt / 4;
+              b.vy += G * h; b.x += b.vx * h; b.y += b.vy * h;
+              const dx = b.x - cx, dy = b.y - cy, d = Math.hypot(dx, dy);
+              if (d > R - r) {
+                const nx = dx / d, ny = dy / d, vn = b.vx * nx + b.vy * ny;
+                b.x = cx + nx * (R - r); b.y = cy + ny * (R - r);
+                if (vn <= 0) continue;
+                b.vx -= 2 * vn * nx; b.vy -= 2 * vn * ny;
+                // Gir petit i velocitat creixent: evita que rellisqui per la paret i accelera el ritme
+                const j = rng.range(-0.25, 0.25), c = Math.cos(j), q = Math.sin(j);
+                let vx = b.vx * c - b.vy * q, vy = b.vx * q + b.vy * c;
+                const inward = -(vx * nx + vy * ny), sp = 1450 + anchors.length * 17;
+                if (inward < sp * 0.35) { vx -= nx * sp * 0.4; vy -= ny * sp * 0.4; }
+                const k = sp / Math.hypot(vx, vy); b.vx = vx * k; b.vy = vy * k;
+                const n = anchors.length;
+                anchors.push({ x: cx + nx * R, y: cy + ny * R, f: n / GOAL, pluck: 1 });
+                const walk = [0, 2, 4, 5, 7, 5, 4, 2];
+                api.note(degree(scale, walk[n % 8] + Math.floor(n / 16), 50), { x: b.x, inst: 'pluck', vel: 0.85 });
+                api.burst(cx + nx * R, cy + ny * R, api.hue(n / GOAL), 10, 380); ring = 1; api.shake(4);
+                if (anchors.length >= GOAL) {
+                  snapped = true; api.flash(0.4); api.shake(24);
+                  anchors.forEach(a => api.burst(a.x, a.y, api.hue(a.f), 5, 700));
+                  [0, 2, 4, 7, 9].forEach(i => api.note(degree(scale, i, 50), { inst: 'bell', vel: 0.8 }));
+                  api.note(33, { inst: 'boom', vel: 1 });
+                  api.finish(1.7);
+                }
+              }
+            }
+          },
+          draw(g, t) {
+            g.lineWidth = 8 + ring * 6; g.strokeStyle = hsl(api.hue(0.5), 40, 80); g.beginPath(); g.arc(cx, cy, R + 4, 0, TAU); g.stroke();
+            g.globalCompositeOperation = 'lighter'; g.lineCap = 'round';
+            if (!snapped) for (const a of anchors) {
+              const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2, L = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+              const w = Math.sin(t * 95) * a.pluck * 30;      // el fil acabat de clavar vibra
+              g.strokeStyle = hsl(api.hue(a.f), 100, 58, 0.72 + a.pluck * 0.28); g.lineWidth = 5 + a.pluck * 4;
+              g.beginPath(); g.moveTo(a.x, a.y);
+              g.quadraticCurveTo(mx - (b.y - a.y) / L * w, my + (b.x - a.x) / L * w, b.x, b.y); g.stroke();
+            }
+            g.globalCompositeOperation = 'source-over';
+            for (const a of anchors) { g.fillStyle = hsl(api.hue(a.f), 100, 75); g.beginPath(); g.arc(a.x, a.y, 7 + a.pluck * 9, 0, TAU); g.fill(); }
+            api.ball(g, b.x, b.y, r, api.hue(anchors.length / GOAL));
+          },
+          hud(g) {
+            api.text(g, 'EVERY BOUNCE', W / 2, 255, 64); api.text(g, 'ADDS A STRING', W / 2, 328, 64);
+            api.text(g, `${anchors.length} / ${GOAL}`, W / 2, 1535, 62, hsl(api.hue(clamp(anchors.length / GOAL, 0, 1)), 100, 75));
+          },
+          report: () => ({ finalBalls: GOAL })
+        };
+      }
+    });
+  </script>
+</body>
+</html>

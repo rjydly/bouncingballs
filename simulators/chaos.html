@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>BounceLab · chaos</title>
+  <link rel="stylesheet" href="lib/engine.css">
+</head>
+<body>
+  <canvas id="canvas"></canvas>
+  <script src="lib/engine.js"></script>
+  <script>
+    // CHAOS: centenars de boles que surten gairebé del mateix punt. Semblen una sola
+    // bola fins que les diferències mil·limètriques exploten (efecte papallona).
+    const { run, W, TAU, hsl, degree } = BounceLab;
+    run({
+      trail: true, bloom: 0.45,
+      create(rng, api) {
+        const cx = W / 2, cy = 970, R = 455, r = 9, G = 1500, SUB = 4;
+        const sides = rng.pick([0, 0, 3, 4, 5, 6]);      // 0 = cercle, la resta polígons
+        const N = rng.pick([300, 400, 500]);
+        const rot = -Math.PI / 2 + (sides === 4 ? Math.PI / 4 : 0);
+        const apothem = sides ? R * Math.cos(Math.PI / sides) : R;
+        const normals = Array.from({ length: sides }, (_, i) => {
+          const a = rot + (i + 0.5) * TAU / sides; return [Math.cos(a), Math.sin(a)];
+        });
+        const x0 = cx + rng.sign() * (sides ? rng.range(12, 50) : rng.range(60, 190));   // als polígons, just sobre l'obstacle
+        const y0 = cy - (sides === 3 ? rng.range(150, 190) : rng.range(190, 250));
+        const eps = rng.range(0.008, 0.02);
+        const bumper = sides ? rng.range(70, 100) : 0;   // obstacle rodó central: sense ell, els polígons no generen caos
+        const vx0 = rng.range(-60, 60);
+        const balls = Array.from({ length: N }, (_, i) => ({ x: x0 + (i - N / 2) * eps, y: y0, vx: vx0, vy: 0, f: i / N }));
+        const scale = rng.pick(['pentatonic', 'minorPent', 'hirajoshi']);
+        let hitsAcc = 0, cooldown = 0, step = 0, spread = 0, edgeGlow = 0;
+        const END = 32;
+
+        function bounce(b, nx, ny, limit) {
+          const d = (b.x - cx) * nx + (b.y - cy) * ny;
+          if (d <= limit) return false;
+          const vn = b.vx * nx + b.vy * ny;
+          if (vn <= 0) return false;
+          const e = 0.5 * (b.vx * b.vx + b.vy * b.vy) - G * b.y;     // energia abans del rebot
+          b.x -= nx * (d - limit); b.y -= ny * (d - limit);
+          b.vx -= 2 * vn * nx; b.vy -= 2 * vn * ny;
+          const v2 = Math.max(1, 2 * (e + G * b.y)), k = Math.sqrt(v2 / (b.vx * b.vx + b.vy * b.vy || 1));
+          b.vx *= k; b.vy *= k;                                      // rebot perfectament elàstic
+          return true;
+        }
+        const path = g => {
+          g.beginPath();
+          if (!sides) g.arc(cx, cy, R + 6, 0, TAU);
+          else { for (let i = 0; i < sides; i++) { const a = rot + i * TAU / sides, q = R + 10; g.lineTo(cx + Math.cos(a) * q, cy + Math.sin(a) * q); } g.closePath(); }
+        };
+        return {
+          step(dt, t) {
+            const h = dt / SUB; let hits = 0, hx = 0, mx = 0, my = 0;
+            for (let s = 0; s < SUB; s++) for (const b of balls) {
+              b.vy += G * h; b.x += b.vx * h; b.y += b.vy * h;
+              let hit = false;
+              if (sides) for (const [nx, ny] of normals) hit = bounce(b, nx, ny, apothem - r) || hit;
+              else { const dx = b.x - cx, dy = b.y - cy, d = Math.hypot(dx, dy) || 1; hit = bounce(b, dx / d, dy / d, R - r); }
+              if (bumper) {
+                const dx = b.x - cx, dy = b.y - cy, d = Math.hypot(dx, dy) || 1;
+                hit = bounce(b, -dx / d, -dy / d, -(bumper + r)) || hit;
+              }
+              if (hit) { hits++; hx += b.x; }
+            }
+            for (const b of balls) { mx += b.x; my += b.y; }
+            mx /= N; my /= N;
+            let v = 0; for (const b of balls) v += (b.x - mx) ** 2 + (b.y - my) ** 2;
+            spread = Math.sqrt(v / N);
+            cooldown -= dt; edgeGlow *= 0.93; hitsAcc += hits;
+            if (hits && cooldown <= 0) {
+              const share = Math.min(1, hitsAcc / N);
+              const tight = spread < 40;
+              api.note(degree(scale, tight ? [0, 2, 4, 2, 5, 4][step % 6] : api.fx.int(0, 12), 57),
+                { x: hx / hits, vel: tight ? 0.9 : 0.22 + share * 1.6, inst: tight ? 'marimba' : 'kalimba' });
+              if (tight) { api.wave(hx / hits, my, api.hue(0.5), 150); api.shake(5); }
+              step++; hitsAcc = 0; cooldown = tight ? 0.12 : 0.07; edgeGlow = Math.min(1, edgeGlow + share + 0.15);
+            }
+            if (t > END) api.finish(0.2);
+          },
+          draw(g) {
+            api.fadeTrail(0.16);
+            api.tctx.globalCompositeOperation = spread > 25 ? 'lighter' : 'source-over';
+            const w = spread < 25 ? r * 2 : 5;
+            api.tctx.lineCap = 'round'; api.tctx.lineWidth = w;
+            for (const b of balls) {
+              api.tctx.strokeStyle = hsl(api.hue(b.f), 100, 55, spread > 25 ? 0.3 : 0.6);
+              api.tctx.beginPath(); api.tctx.moveTo(b.px ?? b.x, b.py ?? b.y); api.tctx.lineTo(b.x, b.y); api.tctx.stroke();
+              b.px = b.x; b.py = b.y;
+            }
+            api.tctx.globalCompositeOperation = 'source-over';
+            g.lineJoin = 'round'; g.lineWidth = 8 + edgeGlow * 5; g.strokeStyle = hsl(api.hue(0.5), 60, 78 + edgeGlow * 20); path(g); g.stroke();
+            if (bumper) { g.fillStyle = hsl(api.hue(0.5), 50, 16); g.beginPath(); g.arc(cx, cy, bumper - 4, 0, TAU); g.fill(); g.stroke(); }
+            for (const b of balls) api.ball(g, b.x, b.y, spread < 25 ? 15 : r, api.hue(b.f));
+          },
+          hud(g) {
+            api.text(g, `THIS IS NOT 1 BALL`, W / 2, 270, 66);
+            api.text(g, spread < 60 ? 'KEEP WATCHING...' : `IT WAS ${N} ALL ALONG`, W / 2, 350, 40, hsl(api.hue(0.5), 100, 75), 800);
+          },
+          report: () => ({ finalBalls: N })
+        };
+      }
+    });
+  </script>
+</body>
+</html>

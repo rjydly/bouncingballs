@@ -13,6 +13,13 @@ on:
         type: choice
         options:
           - auto
+          - melody
+          - shatter
+          - chaos
+          - territory
+          - grow
+          - polyrhythm
+          - strings
           - multiply
           - spikes
           - accumulation
@@ -23,6 +30,11 @@ on:
         required: true
         default: false
         type: boolean
+      only_telegram:
+        description: 'Prova: enviar només a Telegram, sense publicar a cap xarxa?'
+        required: true
+        default: false
+        type: boolean
 
 permissions:
   contents: write  # Necessari per fer push del vídeo a la carpeta videos/
@@ -30,7 +42,7 @@ permissions:
 jobs:
   render_and_publish:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
 
     steps:
       - name: Baixar repositori
@@ -55,8 +67,8 @@ jobs:
       - name: Instal·lar dependències Python
         run: pip install -r requirements.txt
 
-      - name: Instal·lar Firefox per a Playwright
-        run: playwright install --with-deps firefox
+      - name: Instal·lar Chromium per a Playwright
+        run: playwright install --with-deps chromium
 
       - name: Executar generador i distribuïdor social
         env:
@@ -64,6 +76,7 @@ jobs:
           GITHUB_REPO: ${{ github.repository }}
           SELECTED_MODE: ${{ github.event.inputs.mode || 'auto' }}
           FORCE_SNAPCHAT: ${{ github.event.inputs.force_snapchat || 'false' }}
+          ONLY_TELEGRAM: ${{ github.event.inputs.only_telegram || 'false' }}
           # Zernio (Instagram i Facebook)
           ZERNIO_API_KEY: ${{ secrets.ZERNIO_API_KEY }}
           ZERNIO_INSTAGRAM_ACCOUNT_ID: ${{ secrets.ZERNIO_INSTAGRAM_ACCOUNT_ID }}

@@ -26,7 +26,12 @@ bouncingballs/
 │       └── daily_video.yml       # Orquestració CI/CD (3 execucions diàries en cron)
 ├── assets/
 │   └── audio/                    # Fitxers de so mem (.mp3, .wav, .ogg, .m4a)
+├── assets/fonts/                 # Lexend (llicència OFL), local per no dependre de la xarxa
+├── renderer.py                   # Render offline fotograma a fotograma (rellotge virtual)
+├── audio_engine.py               # Banda sonora estèreo dels modes nous
 ├── simulators/                   # Motors de física HTML5 Canvas
+│   ├── lib/engine.js             # Motor comú dels modes nous (bloom, esteles, càmera, so)
+│   ├── melody|shatter|chaos|territory|grow|polyrhythm|strings.html   # Modes 7-13
 │   ├── multiply.html             # Mode 1: Multiplicació massiva fins a 2.000 boles
 │   ├── spikes.html               # Mode 2: Touch the spike, lose the ball (punxes)
 │   ├── accumulation.html         # Mode 3: Boles que es congelen cada X segons
@@ -42,7 +47,7 @@ bouncingballs/
 3. MODES DE JOC I ROTACIÓ ACTIVA
 --------------------------------------------------------------------------------
 Per garantir la màxima estabilitat i qualitat de contingut, el sistema fa rotar
-cíclicament els 5 modes principals (el mode "battle" roman pausat temporalment):
+cíclicament 12 modes: 5 originals i 7 de nous (el mode "battle" roman pausat temporalment):
 
 [MODE 1: MULTIPLY SWARM (simulators/multiply.html)]
 - Concepte: Comença amb 1 bola. Cada bola que escapa per l'escletxa giratòria en 
@@ -78,6 +83,23 @@ cíclicament els 5 modes principals (el mode "battle" roman pausat temporalment)
 
 [MODE 6: STRING BATTLE ROYALE (simulators/battle.html)]
 - ESTAT: PAUSAT / DESACTIVAT de la rotació automàtica mentre es reajusta la física.
+
+
+[MODES 7-13: MOTOR COMÚ (simulators/lib/engine.js)]
+- melody: la bola toca una cançó de domini públic; cada paret és on la bola serà a cada nota.
+  Carol of the Bells només surt al novembre i desembre, i Jingle Bells al desembre.
+- shatter: túnel de 30-42 anells que es tanca; encadenar escapades fa COMBO.
+- chaos: 300-500 boles que semblen una sola fins que divergeixen (cercle o polígon).
+- territory: 2-4 colors es roben caselles durant 34 s; guanya qui en té més.
+- grow: la bola creix a cada rebot fins a omplir el cercle.
+- polyrhythm: boles a velocitats diferents que es tornen a sincronitzar (arcs, òrbites o carrils).
+- strings: cada rebot afegeix un fil fins que es trenquen tots.
+Per provar-ne un al navegador: servir el repositori per HTTP i obrir
+`simulators/chaos.html?preview=1` (`&seed=123` repeteix una partida concreta).
+
+[RENDER]
+renderer.py substitueix el rellotge del navegador per un de virtual que avança 1/60 s per
+fotograma. El vídeo surt a 60 fps exactes encara que el runner vagi lent (abans, 30 fps en temps real).
 
 
 4. GENERACIÓ DINÀMICA DE DESCRIPCIONS I COPYWRITING
@@ -156,11 +178,11 @@ El cron s'executa 3 cops al dia a `.github/workflows/daily_video.yml` (`0 14,19,
 - Torn 1: 19:00 UTC (3:00 PM EDT Nova York / 12:00 PM PDT Los Angeles) -> Pic de la tarda.
 - Torn 2: 23:00 UTC (7:00 PM EDT Nova York / 4:00 PM PDT Los Angeles) -> Prime time vespre.
 
-[ROTACIÓ CONTÍNUA DELS 5 MODES]
+[ROTACIÓ CONTÍNUA DELS 12 MODES]
 Sense bases de dades externes, la funció `get_current_slot_and_mode()` calcula el mode actiu
 a partir dels dies transcorreguts des de l'època base:
-    `mode_index = (day_number * 3 + slot) % 5`
-Garanteix una seqüència ininterrompuda: `multiply -> spikes -> accumulation -> tracker -> classic...`
+    `turn = day_number * 3 + slot` · `mode_index = (turn + turn // 12) % 12`
+El desplaçament `turn // 12` evita que cada mode surti sempre a la mateixa hora.
 
 [CONTROL DE QUOTA GRATUÏTA DE SNAPCHAT (20 posts/mes)]
 El pla gratuït de bundle.social permet un màxim de 20 publicacions mensuals. Amb 3 vídeos 
@@ -200,6 +222,7 @@ Per llançar una execució manual des de GitHub:
 2. Seleccionar el workflow **Generate and Multi-Publish Viral Video**.
 3. Clicar a **Run workflow**:
    - `mode`: Es pot deixar a "auto" (segueix la rotació) o forçar-ne un en concret.
+   - `only_telegram`: genera el vídeo i l'envia només a Telegram, sense publicar-lo enlloc.
    - `force_snapchat`: Permet marcar `true` si es vol forçar la publicació a Snapchat 
      ignorant el torn del cicle d'1,5 dies.
 ================================================================================

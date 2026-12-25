@@ -1,0 +1,6 @@
+@font-face { font-family: Lexend; font-weight: 700; src: url(../../assets/fonts/lexend-latin-700-normal.woff2) format('woff2'); }
+@font-face { font-family: Lexend; font-weight: 800; src: url(../../assets/fonts/lexend-latin-800-normal.woff2) format('woff2'); }
+@font-face { font-family: Lexend; font-weight: 900; src: url(../../assets/fonts/lexend-latin-900-normal.woff2) format('woff2'); }
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body { background: #000; display: flex; justify-content: center; align-items: center; height: 100vh; overflow: hidden; }
+canvas { height: 100vh; aspect-ratio: 9 / 16; }

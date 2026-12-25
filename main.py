@@ -1,6 +1,5 @@
 import asyncio
 import http.server
-import json
 import os
 import random
 import socketserver
@@ -13,13 +12,20 @@ from datetime import date, datetime, timezone
 
 import edge_tts
 import numpy as np
-from playwright.sync_api import sync_playwright
 import requests
+
+import audio_engine
+from renderer import FPS, render_simulation
 
 # ==============================================================================
 # ⚙️ CONFIGURACIÓ DE MODES I ROTACIÓ (SENSE BATTLE)
 # ==============================================================================
-ALLOWED_MODES = ["multiply", "spikes", "accumulation", "tracker", "classic"]
+# Modes nous (simulators/lib/engine.js + audio_engine.py) alternats amb els originals
+ENGINE_MODES = ["melody", "shatter", "chaos", "territory", "grow", "polyrhythm", "strings"]
+ALLOWED_MODES = [
+    "melody", "multiply", "territory", "shatter", "spikes", "chaos",
+    "grow", "accumulation", "polyrhythm", "tracker", "strings", "classic",
+]
 
 MODE_HOOKS = {
     "multiply": [
@@ -70,6 +76,48 @@ MODE_HOOKS = {
         "Who is winning this race?",
         "Can you guess the winner?",
     ],
+    "melody": [
+        "Wait, this ball knows the song!",
+        "Wait for the last note!",
+        "Every bounce is a note!",
+        "Listen to what this ball plays!",
+    ],
+    "shatter": [
+        "Can it break every single ring?",
+        "Watch the last ring break!",
+        "Wait for the combo!",
+        "How long until it breaks free?",
+    ],
+    "chaos": [
+        "This is not one ball!",
+        "Look closely. How many balls are there?",
+        "Wait until they split!",
+        "This is what chaos looks like!",
+    ],
+    "territory": [
+        "Pick a color right now!",
+        "Which color takes over the board?",
+        "Choose your team before it starts!",
+        "Only one color can win!",
+    ],
+    "grow": [
+        "It grows every time it bounces!",
+        "Wait until it fills the circle!",
+        "How big can this ball get?",
+        "Don't leave before it's full!",
+    ],
+    "polyrhythm": [
+        "Wait for the perfect sync!",
+        "They will all line up again!",
+        "Listen to this pattern!",
+        "Don't leave before they align!",
+    ],
+    "strings": [
+        "Every bounce adds a string!",
+        "Watch the strings take over!",
+        "Wait for the final snap!",
+        "How many strings can it hold?",
+    ],
 }
 
 PORT = 8080
@@ -94,6 +142,8 @@ BUNDLE_TEAM_ID = os.environ.get("BUNDLE_SOCIAL_TEAM_ID")
 TELEGRAM_BOT_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN")
 TELEGRAM_CHAT_ID = os.environ.get("TELEGRAM_CHAT_ID")
 FORCE_SNAPCHAT = os.environ.get("FORCE_SNAPCHAT", "false").lower() == "true"
+# Prova: genera el vídeo i l'envia només a Telegram, sense publicar enlloc
+ONLY_TELEGRAM = os.environ.get("ONLY_TELEGRAM", "false").lower() == "true"
 
 
 def get_current_slot_and_mode():
@@ -110,7 +160,10 @@ def get_current_slot_and_mode():
 
     # Dies des de data base
     day_number = (now_utc.date() - date(2026, 1, 1)).days
-    mode_index = (day_number * 3 + slot) % len(ALLOWED_MODES)
+    # A cada volta completa es desplaça una posició: si no, amb 12 modes i 3 torns
+    # diaris cada mode sortiria sempre a la mateixa hora.
+    turn = day_number * 3 + slot
+    mode_index = (turn + turn // len(ALLOWED_MODES)) % len(ALLOWED_MODES)
 
     env_mode = os.environ.get("SELECTED_MODE", "auto").strip().lower()
     if env_mode in ALLOWED_MODES:
@@ -196,6 +249,24 @@ def generate_captions(mode, tts_phrase, duration, winner_name, frozen_count, fin
             f"15 balls shuffled at maximum speed. Did you correctly spot that the red ball landed on slot #{winner_name}?\n\n"
             f"{chosen_cta}\n\n{tag_string}"
         )
+    elif mode in ENGINE_MODES:
+        title, story = {
+            "melody": (f"This Ball Plays {winner_name.title()} 🎵",
+                       f"{final_balls} bounces, {final_balls} notes. Every wall is placed exactly where the ball lands on the beat!"),
+            "shatter": (f"{final_balls} Rings vs 1 Escape 💥",
+                        f"It took {duration:.1f}s to shatter all {final_balls} spinning rings. Did you catch the longest combo?"),
+            "chaos": (f"This Is Not 1 Ball, It's {final_balls} 🦋",
+                      f"{final_balls} balls start less than a hair apart. That tiny difference is enough to turn one path into total chaos!"),
+            "territory": ("Pick a Color Before It Starts 🎨",
+                          f"Every hit steals territory. {winner_name} took the board at the last second. Was it your color?"),
+            "grow": ("It Grows Every Time It Bounces 🔵",
+                     f"It took {final_balls} bounces to fill the whole circle!"),
+            "polyrhythm": ("Wait For The Perfect Sync 🎶",
+                           f"{final_balls} balls, {final_balls} different speeds. They drift apart and line up again at the exact same instant!"),
+            "strings": (f"{final_balls} Bounces, {final_balls} Strings 🧵",
+                        "Every bounce ties one more string to the ball, until they all snap!"),
+        }[mode]
+        body = f"{chosen_intro}\n\n🎙️ \"{tts_phrase}\"\n{story}\n\n{chosen_cta}\n\n{tag_string}"
     else:  # classic
         title = f"Which Color Escapes First? 🌀"
         body = (
@@ -691,49 +762,38 @@ def run():
     tts_audio, tts_phrase = generate_tts_intro(active_mode)
     sim_url = resolve_simulation_url(active_mode)
 
-    raw_video = "raw_simulation.webm"
+    raw_video = "raw_simulation.mp4"
 
-    with sync_playwright() as p:
-        browser = p.firefox.launch(headless=True)
-        context = browser.new_context(viewport={"width": 1080, "height": 1920}, accept_downloads=True)
-        page = context.new_page()
-
-        final_url = f"{sim_url}?cb={random.randint(100000, 999999)}"
-        page.goto(final_url, wait_until="load")
-        page.wait_for_function("typeof window.startRecording === 'function'", timeout=8000)
-
-        with page.expect_download(timeout=120000) as download_info:
-            print(f"Enregistrant mode {active_mode}...")
-            page.evaluate("window.startRecording()")
-
-        sound_events = page.evaluate("window.soundEvents || []")
-        actual_duration = page.evaluate("window.actualDuration || 25.0")
-        winner_name = str(page.evaluate("window.winnerName || ''"))
-        frozen_count = int(page.evaluate("window.frozenCount || 0"))
-        final_balls = int(page.evaluate("window.finalBalls || 0"))
-
-        download = download_info.value
-        download.save_as(raw_video)
-        browser.close()
+    print(f"Renderitzant mode {active_mode} fotograma a fotograma...")
+    sim = render_simulation(sim_url, raw_video)
+    sound_events, actual_duration = sim["sound_events"], sim["duration"]
+    winner_name, frozen_count, final_balls = sim["winner_name"], sim["frozen_count"], sim["final_balls"]
 
     # 2. Sintetitzar àudio procedimental
     audio_file = "simulation_audio.wav"
-    synthesize_soundtrack(sound_events, actual_duration, active_mode, meme_audio, tts_audio, audio_file)
+    if active_mode in ENGINE_MODES:
+        audio_engine.synthesize(sound_events, actual_duration, tts_audio, audio_file)
+    else:
+        synthesize_soundtrack(sound_events, actual_duration, active_mode, meme_audio, tts_audio, audio_file)
 
     # 3. Generar MP4 final amb ID únic per evitar problemes de memòria cau
     video_id = uuid.uuid4().hex[:8]
     final_video_filename = f"bouncelab_{active_mode}_{video_id}.mp4"
     final_mp4 = os.path.join(VIDEOS_DIR, final_video_filename)
 
-    print("Empaquetant MP4 H.264 vertical a 30 FPS...")
+    # Qualitat alta, però limitada perquè el fitxer càpiga als 50 MB del bot de Telegram
+    max_kbps = int(min(12000, 45 * 8 * 1000 / actual_duration))
+    print(f"Empaquetant MP4 H.264 vertical a {FPS} FPS...")
     subprocess.run(
         [
             "ffmpeg", "-y", "-i", raw_video, "-i", audio_file,
-            "-c:v", "libx264", "-preset", "fast", "-r", "30", "-vsync", "cfr",
-            "-pix_fmt", "yuv420p", "-crf", "26", "-c:a", "aac", "-b:a", "128k",
+            "-c:v", "libx264", "-preset", "fast", "-r", str(FPS), "-pix_fmt", "yuv420p",
+            "-crf", "19", "-maxrate", f"{max_kbps}k", "-bufsize", f"{max_kbps * 2}k",
+            "-af", "loudnorm=I=-14:TP=-1.5:LRA=11", "-ar", "48000",  # volum estàndard de xarxes
+            "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart",
             "-shortest", final_mp4,
         ],
-        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True,
     )
 
     for tmp in [raw_video, audio_file]:
@@ -744,6 +804,11 @@ def run():
     captions = generate_captions(
         active_mode, tts_phrase, actual_duration, winner_name, frozen_count, final_balls
     )
+
+    if ONLY_TELEGRAM:
+        print("🧪 ONLY_TELEGRAM: vídeo de prova, no es publica a cap xarxa.")
+        send_telegram_backup(final_mp4, captions, active_mode, actual_duration, False)
+        return
 
     # 5. Git push a la branca òrfena 'cdn' (Mantingut el repositori net per sempre)
     public_video_url = None

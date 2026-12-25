@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>BounceLab · grow</title>
+  <link rel="stylesheet" href="lib/engine.css">
+</head>
+<body>
+  <canvas id="canvas"></canvas>
+  <script src="lib/engine.js"></script>
+  <script>
+    // GROW: la bola creix a cada rebot i pinta un túnel fins que ja no hi cap.
+    const { run, W, TAU, hsl, clamp, degree } = BounceLab;
+    run({
+      trail: true, bloom: 0.4, duration: [22, 36],
+      create(rng, api) {
+        const cx = W / 2, cy = 970, R = 470, G = 1100;
+        const inc = rng.range(3.6, 5.0), scale = rng.pick(['pentatonic', 'minorPent', 'hirajoshi', 'dreamy']);
+        const a = rng.range(0, TAU), b = { x: cx + rng.range(-100, 100), y: cy - 150, vx: Math.cos(a) * 600, vy: Math.sin(a) * 600, r: 16 };
+        let hits = 0, ring = 0, hueT = 0, full = false, cool = 0;
+        return {
+          step(dt) {
+            ring *= 0.9; cool -= dt;
+            if (full) return;
+            hueT += dt * 0.09;
+            for (let s = 0; s < 6; s++) {
+              const h = dt / 6; b.vy += G * h; b.x += b.vx * h; b.y += b.vy * h;
+              const dx = b.x - cx, dy = b.y - cy, d = Math.hypot(dx, dy) || 1, lim = R - b.r;
+              if (d < lim) continue;
+              const nx = dx / d, ny = dy / d, vn = b.vx * nx + b.vy * ny;
+              b.x = cx + nx * lim; b.y = cy + ny * lim;
+              if (vn <= 0) continue;
+              b.vx -= 2 * vn * nx; b.vy -= 2 * vn * ny;
+              const j = rng.range(-0.3, 0.3), c = Math.cos(j), q = Math.sin(j);
+              let vx = b.vx * c - b.vy * q, vy = b.vx * q + b.vy * c; const sp = 1050;
+              if (-(vx * nx + vy * ny) < sp * 0.4) { vx -= nx * sp * 0.5; vy -= ny * sp * 0.5; }
+              const k = sp / Math.hypot(vx, vy); b.vx = vx * k; b.vy = vy * k;
+              b.r = Math.min(R, b.r + inc); hits++; ring = 1;
+              const m = Math.hypot(b.x - cx, b.y - cy), nl = Math.max(0, R - b.r);
+              if (m > nl) { b.x = cx + nx * nl; b.y = cy + ny * nl; }
+              if (cool <= 0) { api.note(degree(scale, Math.floor(hits / 6) + [0, 2, 1, 3, 2, 4][hits % 6], 45), { x: b.x, vel: 0.85, inst: 'marimba' }); cool = 0.045; }
+              api.shake(2 + 9 * b.r / R);
+              if (b.r < R * 0.8) api.burst(cx + nx * R, cy + ny * R, api.hue(hueT % 1), 8, 360);
+              if (b.r >= R - 6) {
+                b.r = R; b.x = cx; b.y = cy; full = true; api.flash(0.5); api.shake(26);
+                for (let i = 0; i < 40; i++) { const t = i * TAU / 40; api.burst(cx + Math.cos(t) * R, cy + Math.sin(t) * R, api.hue(i / 40), 6, 800); }
+                api.note(33, { inst: 'boom', vel: 1 });
+                [0, 2, 4, 7, 9].forEach(i => api.note(degree(scale, i, 57), { inst: 'bell', vel: 0.8 })); api.finish(1.7);
+                return;
+              }
+            }
+          },
+          draw(g) {
+            const hue = api.hue(0.5 - 0.5 * Math.cos(hueT * TAU)), q = api.tctx;
+            if (!full) {                                    // cada posició deixa un disc amb vora: efecte túnel
+              q.beginPath(); q.arc(b.x, b.y, b.r, 0, TAU); q.fillStyle = hsl(hue, 90, 24); q.fill();
+              q.lineWidth = 4; q.strokeStyle = hsl(hue, 100, 62); q.stroke();
+            }
+            g.lineWidth = 9 + ring * 7; g.strokeStyle = hsl(hue, 30, 88); g.beginPath(); g.arc(cx, cy, R + 5, 0, TAU); g.stroke();
+            api.ball(g, b.x, b.y, b.r, hue);
+          },
+          hud(g) {
+            api.text(g, 'IT GROWS EVERY', W / 2, 255, 64); api.text(g, 'TIME IT BOUNCES', W / 2, 328, 64);
+            api.text(g, full ? 'FULL!' : `${Math.round(100 * b.r / R)}%`, W / 2, 1540, 74, hsl(api.hue(clamp(b.r / R, 0, 1)), 100, 75));
+          },
+          report: () => ({ finalBalls: hits })
+        };
+      }
+    });
+  </script>
+</body>
+</html>
