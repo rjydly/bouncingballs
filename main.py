@@ -21,11 +21,17 @@ from renderer import FPS, render_simulation
 # ⚙️ CONFIGURACIÓ DE MODES I ROTACIÓ (SENSE BATTLE)
 # ==============================================================================
 # Modes nous (simulators/lib/engine.js + audio_engine.py) alternats amb els originals
-ENGINE_MODES = ["melody", "shatter", "chaos", "territory", "grow", "polyrhythm", "strings"]
-ALLOWED_MODES = [
-    "melody", "multiply", "territory", "shatter", "spikes", "chaos",
-    "grow", "accumulation", "polyrhythm", "tracker", "strings", "classic",
+# Format "trampa": una màquina falla, atrapa la bola i la multiplica fins a explotar.
+# Vídeos de 15-20 s en bucle, sense veu: el so de la màquina marca el ritme.
+TRAP_MODES = ["monster", "crusher", "cage", "blackhole"]
+ENGINE_MODES = TRAP_MODES + ["melody", "shatter", "chaos", "territory", "grow", "polyrhythm", "strings"]
+# Ordre de publicació. Les trampes surten el doble perquè és el format amb més tirada.
+ROTATION = [
+    "monster", "melody", "multiply", "crusher", "territory", "spikes", "cage", "chaos",
+    "blackhole", "accumulation", "monster", "shatter", "tracker", "crusher", "grow",
+    "cage", "polyrhythm", "classic", "blackhole", "strings",
 ]
+ALLOWED_MODES = sorted(set(ROTATION))
 
 MODE_HOOKS = {
     "multiply": [
@@ -75,6 +81,26 @@ MODE_HOOKS = {
         "Guess which ball wins!",
         "Who is winning this race?",
         "Can you guess the winner?",
+    ],
+    "monster": [
+        "It only needed ONE bite.",
+        "He was so hungry... until he wasn't.",
+        "Watch his face when it gets full.",
+    ],
+    "crusher": [
+        "It missed. And missed. Then this happened.",
+        "The machine finally got it.",
+        "One hit was all it needed.",
+    ],
+    "cage": [
+        "One ball walked in. This walked out.",
+        "The cage always wins.",
+        "It was never supposed to hold this many.",
+    ],
+    "blackhole": [
+        "Nothing escapes. It multiplies.",
+        "One ball fell in...",
+        "Don't feed the black hole.",
     ],
     "melody": [
         "Wait, this ball knows the song!",
@@ -160,16 +186,14 @@ def get_current_slot_and_mode():
 
     # Dies des de data base
     day_number = (now_utc.date() - date(2026, 1, 1)).days
-    # A cada volta completa es desplaça una posició: si no, amb 12 modes i 3 torns
-    # diaris cada mode sortiria sempre a la mateixa hora.
-    turn = day_number * 3 + slot
-    mode_index = (turn + turn // len(ALLOWED_MODES)) % len(ALLOWED_MODES)
+    # 20 posicions i 3 torns diaris: cada mode va canviant d'hora tot sol
+    mode_index = (day_number * 3 + slot) % len(ROTATION)
 
     env_mode = os.environ.get("SELECTED_MODE", "auto").strip().lower()
     if env_mode in ALLOWED_MODES:
         active_mode = env_mode
     else:
-        active_mode = ALLOWED_MODES[mode_index]
+        active_mode = ROTATION[mode_index]
 
     # Snapchat cada 1,5 dies (cicle de 3 dies = 2 publicacions cada 3 dies = 20 al mes)
     cycle_day = day_number % 3
@@ -251,6 +275,14 @@ def generate_captions(mode, tts_phrase, duration, winner_name, frozen_count, fin
         )
     elif mode in ENGINE_MODES:
         title, story = {
+            "monster": (f"He Ate 1 Ball. Then {final_balls:,} 👾",
+                        f"He missed {frozen_count} times, then 1 became {final_balls:,}. MAX was {final_balls:,}. He went for one more."),
+            "crusher": (f"1 Ball vs The Crusher: {final_balls + 1:,} 💥",
+                        f"{frozen_count} misses. Then 1 → 5 → 20 → 75 → {final_balls:,}... and one too many!"),
+            "cage": (f"1 Goes In, {final_balls:,} Come Out 🌀",
+                     f"The limit was {final_balls:,}. Guess what happens at {final_balls + 1:,}..."),
+            "blackhole": (f"The Black Hole Gave Back {final_balls:,} 🕳️",
+                          f"It took {frozen_count} tries to swallow 1 ball. Wait for number {final_balls + 1:,}!"),
             "melody": (f"This Ball Plays {winner_name.title()} 🎵",
                        f"{final_balls} bounces, {final_balls} notes. Every wall is placed exactly where the ball lands on the beat!"),
             "shatter": (f"{final_balls} Rings vs 1 Escape 💥",
@@ -266,7 +298,8 @@ def generate_captions(mode, tts_phrase, duration, winner_name, frozen_count, fin
             "strings": (f"{final_balls} Bounces, {final_balls} Strings 🧵",
                         "Every bounce ties one more string to the ball, until they all snap!"),
         }[mode]
-        body = f"{chosen_intro}\n\n🎙️ \"{tts_phrase}\"\n{story}\n\n{chosen_cta}\n\n{tag_string}"
+        hook = tts_phrase if mode in TRAP_MODES else f"{chosen_intro}\n\n🎙️ \"{tts_phrase}\""
+        body = f"{hook}\n{story}\n\n{chosen_cta}\n\n{tag_string}"
     else:  # classic
         title = f"Which Color Escapes First? 🌀"
         body = (
@@ -759,7 +792,10 @@ def run():
 
     start_local_server()
     meme_audio, _ = load_random_meme_sound()
-    tts_audio, tts_phrase = generate_tts_intro(active_mode)
+    if active_mode in TRAP_MODES:
+        tts_audio, tts_phrase = None, random.choice(MODE_HOOKS[active_mode])
+    else:
+        tts_audio, tts_phrase = generate_tts_intro(active_mode)
     sim_url = resolve_simulation_url(active_mode)
 
     raw_video = "raw_simulation.mp4"

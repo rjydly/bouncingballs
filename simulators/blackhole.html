@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>BounceLab · blackhole</title>
+  <link rel="stylesheet" href="lib/engine.css">
+</head>
+<body>
+  <canvas id="canvas"></canvas>
+  <script src="lib/engine.js"></script>
+  <script src="lib/trap.js"></script>
+  <script>
+    // BLACK HOLE: inspira al compàs. El que creua l'horitzó torna multiplicat.
+    const { trap, TAU, lerp, clamp, hsl, smooth } = BounceLab;
+    trap({
+      periods: [1.06, 1.14, 1.22],
+      machine(rng, { P }) {
+        const spin = rng.sign(), arms = rng.pick([2, 3, 4]), tint = rng.pick([24, 265, 195, 320]), core = c => 46 + 14 * c, horizon = p => lerp(105, 205, p);
+        return {
+          name: 'black hole', catchC: 0.62, sound: 'warp',
+          build: c => [[0, 0, 0, 0, core(c) * 0.55]],
+          inside: (x, y, p) => Math.hypot(x, y) < horizon(p),
+          force(b, c, p, h) {
+            if (c <= 0) return; const d = Math.hypot(b.x, b.y) || 1, f = c * lerp(500, 2600, p) * clamp(1.4 - d / 450, 0.1, 1) * h;
+            b.vx += (-b.x / d * f) + (-b.y / d * f * 0.8 * spin); b.vy += (-b.y / d * f) + (b.x / d * f * 0.8 * spin);
+          },
+          back(g, s) {
+            const hz = horizon(s.power), rot = spin * s.t / P * TAU / arms, hue = lerp(tint, 14, s.tension), pull = s.c; g.save(); g.globalCompositeOperation = 'lighter'; g.lineCap = 'round';
+            for (let a = 0; a < arms; a++) for (let i = 0; i < 46; i++) {       // disc d'acreció en espiral
+              const u = i / 46, rr = lerp(core(pull) * 0.9, hz * (1.25 - pull * 0.25), u), th = rot + a * TAU / arms + spin * -u * 4.2; g.fillStyle = hsl(hue + u * 50, 100, lerp(78, 45, u), (1 - u) * (0.34 + pull * 0.4 + s.aura * 0.3));
+              g.beginPath(); g.arc(Math.cos(th) * rr, Math.sin(th) * rr, lerp(17, 5, u) * (1 + pull * 0.3), 0, TAU); g.fill();
+            }
+            g.strokeStyle = hsl(hue, 90, 70, 0.10 + pull * 0.75); g.lineWidth = 2 + pull * 4; g.beginPath(); g.arc(0, 0, s.c > 0.62 ? hz * clamp((1 - s.c) / 0.38, 0.2, 1) : hz, 0, TAU); g.stroke(); g.restore();
+          },
+          draw(g, s) {
+            const r = core(s.c), hue = lerp(tint, 14, s.tension), q = g.createRadialGradient(0, 0, r * 0.8, 0, 0, r * 1.7); q.addColorStop(0, hsl(hue + 20, 100, 82, 0.95)); q.addColorStop(0.25, hsl(hue, 100, 60, 0.6)); q.addColorStop(1, hsl(hue, 100, 50, 0));
+            g.fillStyle = q; g.beginPath(); g.arc(0, 0, r * 1.7, 0, TAU); g.fill(); g.fillStyle = '#000'; g.beginPath(); g.arc(0, 0, r, 0, TAU); g.fill(); g.strokeStyle = hsl(hue + 25, 100, 90); g.lineWidth = 3.5; g.stroke();
+            const w = clamp(1 - (s.t - s.slam) * 3.2, 0, 1); if (w > 0 && s.level) { g.globalCompositeOperation = 'lighter'; g.fillStyle = `rgba(255,255,255,${w * 0.8})`; g.beginPath(); g.arc(0, 0, r * (1 + 1.4 * (1 - w)), 0, TAU); g.fill(); g.globalCompositeOperation = 'source-over'; }
+          }
+        };
+      }
+    });
+  </script>
+</body>
+</html>

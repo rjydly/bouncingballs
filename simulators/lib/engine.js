@@ -108,7 +108,7 @@
     window.simSeed = seed;
 
     const fx = makeRng(seed ^ 0x5bd1e995);   // atzar només visual: no altera la física
-    const theme = fx.pick(mode.themes ? THEMES.filter(t => mode.themes.includes(t.name)) : THEMES);
+    const theme = mode.plain ? { name: 'black', bg: ['#0b0a10', '#020203'], hue: 0, span: 360 } : fx.pick(mode.themes ? THEMES.filter(t => mode.themes.includes(t.name)) : THEMES);
 
     let simTime = 0, running = false, finishAt = null, recorder = null;
     let particles = [], waves = [], shards = [], popups = [];
@@ -123,7 +123,7 @@
         if (!running) return;
         window.soundEvents.push({
           time: simTime, type: 'note', midi, inst: o.inst || 'marimba',
-          vel: o.vel ?? 0.8, pan: clamp(o.x === undefined ? 0 : (o.x - W / 2) / (W / 2), -1, 1) * 0.7
+          vel: o.vel ?? 0.8, dur: o.dur, pan: clamp(o.x === undefined ? 0 : (o.x - W / 2) / (W / 2), -1, 1) * 0.7
         });
       },
       shake(v) { shake = Math.min(26, Math.max(shake, v)); },
@@ -249,11 +249,11 @@
         ctx.globalAlpha = k * 0.8; ctx.drawImage(b2, 0, 0, W, H);
         ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
       }
-      if (flash > 0.02) { ctx.fillStyle = `rgba(255,255,255,${Math.min(0.55, flash)})`; ctx.fillRect(0, 0, W, H); }
+      if (flash > 0.02) { ctx.fillStyle = mode.plain ? `rgba(255,226,190,${Math.min(0.9, flash)})` : `rgba(255,255,255,${Math.min(0.55, flash)})`; ctx.fillRect(0, 0, W, H); }
 
       // Textos dins la zona segura de Reels/TikTok (ni a dalt de tot ni sota dels botons)
       if (game.hud) game.hud(ctx, simTime);
-      ctx.globalAlpha = 0.32; api.text(ctx, '@bouncelab.tv', W / 2, mode.watermarkY ?? H - 250, 28, '#fff', 700); ctx.globalAlpha = 1;
+      ctx.globalAlpha = mode.watermarkAlpha ?? 0.32; api.text(ctx, '@bouncelab.tv', W / 2, mode.watermarkY ?? H - 250, 28, '#fff', 700); ctx.globalAlpha = 1;
     }
 
     // Bucle: el temps de simulació avança només en passos de 1/60

@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>BounceLab · cage</title>
+  <link rel="stylesheet" href="lib/engine.css">
+</head>
+<body>
+  <canvas id="canvas"></canvas>
+  <script src="lib/engine.js"></script>
+  <script src="lib/trap.js"></script>
+  <script>
+    // CAGE: persiana circular. Les làmines giren fins a segellar l'anell i després s'encongeix.
+    const { trap, metal, bolt, TAU, lerp, hsl } = BounceLab;
+    trap({
+      machine(rng, { P }) {
+        const n = rng.pick([5, 6, 8]), k = Math.tan(Math.PI / n), T = 11, dir = rng.sign(), turns = rng.pick([1, 2]), full = rng.range(205, 235), cc = 0.5;
+        const size = p => lerp(120, full, p);
+        const geo = (c, p, t) => ({
+          rho: c < cc ? size(p) : lerp(size(p), T + 3, (c - cc) / (1 - cc)), phi: c < cc ? lerp(1.35, 0, Math.pow(c / cc, 0.7)) : 0,
+          rot: dir * t / P * turns * TAU / n - TAU / 4                 // múltiple de la simetria per període: el bucle encaixa
+        });
+        return {
+          name: `${n}-blade cage`, catchC: cc, sound: 'clank',
+          build(c, p, t) {
+            const { rho, phi, rot } = geo(c, p, t), h = Math.max(5, rho * k);
+            return Array.from({ length: n }, (_, i) => { const a = rot + i * TAU / n, x = Math.cos(a) * rho, y = Math.sin(a) * rho, b = a + TAU / 4 + phi * dir, u = Math.cos(b) * h, v = Math.sin(b) * h; return [x - u, y - v, x + u, y + v, T]; });
+          },
+          inside: (x, y, p) => Math.hypot(x, y) < size(p) - 4,
+          back(g, s) {
+            const { rho } = geo(s.c, s.power, s.t); g.strokeStyle = hsl(225, 12, 50, 0.45); g.lineWidth = 3; g.setLineDash([4, 14]); g.beginPath(); g.arc(0, 0, rho, 0, TAU); g.stroke(); g.setLineDash([]);
+            if (s.aura > 0.02 || s.c > cc) { const q = g.createRadialGradient(0, 0, 0, 0, 0, rho); q.addColorStop(0, hsl(s.auraHue, 90, 65, s.aura * 0.5 + (s.c > cc ? 0.12 : 0))); q.addColorStop(1, hsl(s.auraHue, 90, 50, 0)); g.fillStyle = q; g.beginPath(); g.arc(0, 0, rho, 0, TAU); g.fill(); }
+          },
+          draw(g, s) { s.caps.forEach(([a, b, c, d, r]) => { metal(g, a, b, c, d, r, s.tension, s.aura, s.auraHue); bolt(g, (a + c) / 2, (b + d) / 2, 5); }); }
+        };
+      }
+    });
+  </script>
+</body>
+</html>

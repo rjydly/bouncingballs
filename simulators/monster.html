@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>BounceLab · monster</title>
+  <link rel="stylesheet" href="lib/engine.css">
+</head>
+<body>
+  <canvas id="canvas"></canvas>
+  <script src="lib/engine.js"></script>
+  <script src="lib/trap.js"></script>
+  <script>
+    // MONSTER: personatge procedimental (ulls, banyes, dents i color a l'atzar) que intenta
+    // mossegar la bola. L'expressió explica la història: tranquil -> furiós -> feliç -> empatxat.
+    const { trap, TAU, lerp, clamp, hsl, smooth } = BounceLab;
+    trap({
+      periods: [0.92, 1.0, 1.08],
+      machine(rng) {
+        const eyes = rng.pick([1, 1, 2, 3]), horn = rng.pick(['horns', 'antenna', 'tuft', 'ears']), teeth = rng.pick([4, 5, 7]), square = rng.next() < 0.4, hue = rng.pick([275, 165, 30, 320, 95, 200]), belly = hue + rng.pick([-35, 40]), spots = rng.next() < 0.6;
+        const Wd = 205, gapOpen = 118, HU = 78, HL = 56, gap = (c, p) => lerp(lerp(88, gapOpen, p), 0, Math.min(1, c));
+        let mood = 0, sad = 0, lookX = 0, lookY = 0;
+        const top = (c, p) => -gap(c, p), bot = (c, p) => gap(c, p);
+        return {
+          name: 'hungry monster', catchC: 0.72, sound: 'bite', squashY: 0.4,
+          build(c, p) { return [[-Wd + HU, top(c, p) - HU, Wd - HU, top(c, p) - HU, HU], [-Wd + HL, bot(c, p) + HL, Wd - HL, bot(c, p) + HL, HL]]; },
+          inside: (x, y, p) => Math.abs(x) < Wd * 0.94 && Math.abs(y) < gap(0.5, p),
+          draw(g, s) {
+            // Color segons l'humor
+            const angry = s.level ? 0 : clamp((s.misses - 1) / 2.5, 0, 1), sick = s.boomT !== null ? s.tension : s.tension; mood += (angry - mood) * 0.08;
+            const joy = clamp(1 - (s.t - s.slam) * 1.6, 0, 1) * (s.level ? 1 : 0), H1 = sick > 0.05 ? lerp(hue, hue > 250 ? 460 : 100, clamp(sick * 1.4, 0, 1)) : lerp(hue, hue > 180 ? 362 : 2, mood), sat = lerp(72, 85, mood);
+            const yT = top(s.c, s.power), yB = bot(s.c, s.power), wob = Math.sin(s.t * 60) * sick * 4; g.save(); g.translate(wob, 0);
+            const body = (y0, h, up) => { const q = g.createLinearGradient(0, y0, 0, y0 + (up ? -h : h)); q.addColorStop(0, hsl(H1, sat, up ? 40 : 58)); q.addColorStop(1, hsl(up ? H1 : belly, sat, up ? 62 : 74)); return q; };
+            const shape = (y0, h, up) => { const k = up ? -1 : 1; g.beginPath(); g.moveTo(-Wd, y0); g.bezierCurveTo(-Wd, y0 + k * h * 1.25, -Wd * 0.55, y0 + k * h * 1.95, 0, y0 + k * h * 1.95); g.bezierCurveTo(Wd * 0.55, y0 + k * h * 1.95, Wd, y0 + k * h * 1.25, Wd, y0); g.closePath(); };
+
+            // Cor de la boca
+            if (yB - yT > 4) { const q = g.createLinearGradient(0, yT, 0, yB); q.addColorStop(0, 'rgba(90,8,30,.75)'); q.addColorStop(0.35, 'rgba(40,4,16,.12)'); q.addColorStop(0.65, 'rgba(40,4,16,.12)'); q.addColorStop(1, 'rgba(120,14,40,.75)'); g.fillStyle = q; g.fillRect(-Wd + 14, yT, 2 * Wd - 28, yB - yT); }
+
+            // Ornaments
+            const hy = yT - HU * 1.82; g.lineCap = 'round'; g.fillStyle = hsl(H1 + 25, 60, 78); g.strokeStyle = hsl(H1, sat, 42);
+            for (const d of [-1, 1]) {
+              if (horn === 'horns') { g.beginPath(); g.moveTo(d * 78, hy + 22); g.quadraticCurveTo(d * 150, hy - 8, d * 142, hy - 74); g.quadraticCurveTo(d * 112, hy - 22, d * 38, hy + 8); g.fill(); }
+              if (horn === 'antenna') { const sw = Math.sin(s.ph * TAU) * 10; g.lineWidth = 8; g.beginPath(); g.moveTo(d * 60, hy + 14); g.quadraticCurveTo(d * 74, hy - 40, d * 96 + sw, hy - 62); g.stroke(); g.beginPath(); g.arc(d * 96 + sw, hy - 66, 15, 0, TAU); g.fill(); }
+              if (horn === 'ears') { g.fillStyle = hsl(H1, sat, 50); g.beginPath(); g.arc(d * 132, hy + 26, 40, 0, TAU); g.fill(); g.fillStyle = hsl(H1 + 20, 70, 76); g.beginPath(); g.arc(d * 132, hy + 26, 21, 0, TAU); g.fill(); }
+            }
+            if (horn === 'tuft') { g.lineWidth = 15; for (let i = -2; i <= 2; i++) { g.beginPath(); g.moveTo(i * 12, hy + 14); g.quadraticCurveTo(i * 22, hy - 24, i * 32 + 8, hy - 48 + Math.abs(i) * 11); g.stroke(); } }
+
+            // Cap i mandíbula
+            g.fillStyle = body(yT, HU * 1.95, true); shape(yT, HU, true); g.fill(); g.lineWidth = 4; g.strokeStyle = hsl(H1, sat, 24); g.stroke();
+            if (spots) { g.save(); g.clip(); g.fillStyle = hsl(H1 + 12, sat, 42, 0.55); [[-150, 62, 19], [-122, 104, 12], [150, 58, 16], [118, 108, 20], [-172, 26, 11], [176, 22, 10]].forEach(([x, y, r]) => { g.beginPath(); g.arc(x, yT - y, r, 0, TAU); g.fill(); }); g.restore(); }
+            g.fillStyle = 'rgba(255,255,255,.20)'; g.beginPath(); g.ellipse(-Wd * 0.45, yT - HU * 1.42, 58, 16, -0.42, 0, TAU); g.fill();
+            g.fillStyle = body(yB, HL * 1.95, false); shape(yB, HL, false); g.fill(); g.strokeStyle = hsl(H1, sat, 24); g.stroke();
+
+            // Genives i dents
+            for (const [y, k, h] of [[yT, 1, 44], [yB, -1, 36]]) {
+              g.fillStyle = '#d2395c'; g.beginPath(); g.roundRect(-Wd + 10, y - (k > 0 ? 13 : 3), 2 * Wd - 20, 16, 8); g.fill();
+              const n = teeth + (k < 0 ? 1 : 0), w = (2 * Wd - 44) / n; for (let i = 0; i < n; i++) { const x = -Wd + 22 + w * i, q = g.createLinearGradient(0, y, 0, y + k * h); q.addColorStop(0, '#d8cdbd'); q.addColorStop(0.5, '#fffdf6'); g.fillStyle = q; g.beginPath(); if (square) g.roundRect(x + 3, k > 0 ? y : y - h * 0.62, w - 6, h * 0.62, [k > 0 ? 3 : 9, k > 0 ? 3 : 9, k > 0 ? 9 : 3, k > 0 ? 9 : 3]); else { g.moveTo(x + 2, y); g.quadraticCurveTo(x + w * 0.36, y + k * h * 0.7, x + w / 2, y + k * h); g.quadraticCurveTo(x + w * 0.64, y + k * h * 0.7, x + w - 2, y); } g.fill(); }
+            }
+
+            // Ulls: segueixen la bola; parpelles i celles fan l'expressió
+            const ey = yT - HU * 1.72, er = eyes === 1 ? 62 : eyes === 2 ? 48 : 38, xs = eyes === 1 ? [0] : eyes === 2 ? [-56, 56] : [-88, 0, 88], L = Math.hypot(s.eye.x, s.eye.y - ey) || 1; lookX += ((s.count < 6 ? s.eye.x / L : Math.sin(s.t * 5) * 0.5) - lookX) * 0.2; lookY += ((s.count < 6 ? (s.eye.y - ey) / L : 0.3) - lookY) * 0.2;
+            xs.forEach((x, i) => {
+              const yy = ey - (eyes === 3 && i === 1 ? 16 : 0), wide = 1 + 0.12 * sick; g.fillStyle = '#fff'; g.beginPath(); g.arc(x, yy, er * wide, 0, TAU); g.fill(); g.lineWidth = 4; g.strokeStyle = hsl(H1, sat, 24); g.stroke();
+              const pr = er * lerp(0.46, 0.2, sick), px = x + (sick > 0.3 ? Math.cos(s.t * 14 + i * 2) * er * 0.3 : lookX * er * 0.45), py = yy + (sick > 0.3 ? Math.sin(s.t * 14 + i * 2) * er * 0.3 : lookY * er * 0.45); g.fillStyle = '#14101c'; g.beginPath(); g.arc(px, py, pr, 0, TAU); g.fill(); g.fillStyle = '#fff'; g.beginPath(); g.arc(px - pr * 0.35, py - pr * 0.4, pr * 0.34, 0, TAU); g.fill();
+              g.save(); g.beginPath(); g.arc(x, yy, er * wide + 1, 0, TAU); g.clip(); g.fillStyle = hsl(H1, sat, 50); const side = eyes === 1 ? 0 : Math.sign(x);
+              if (mood > 0.05) { g.beginPath(); const m = mood * er; if (side) { g.moveTo(x - side * er * 1.2, yy - er * 1.5 + m * 1.45); g.lineTo(x + side * er * 1.2, yy - er * 1.5 + m * 0.6); } else { g.moveTo(x - er * 1.2, yy - er * 1.5 + m * 0.75); g.lineTo(x, yy - er * 1.5 + m * 1.3); g.lineTo(x + er * 1.2, yy - er * 1.5 + m * 0.75); } g.lineTo(x + (side || 1) * er * 1.2, yy - er * 1.6); g.lineTo(x - (side || 1) * er * 1.2, yy - er * 1.6); g.fill(); }
+              if (joy > 0.05) { g.beginPath(); g.ellipse(x, yy + er * lerp(1.75, 0.95, joy), er * 1.3, er, 0, 0, TAU); g.fill(); g.fillRect(x - er * 1.2, yy - er * 1.2, er * 2.4, er * 0.75 * joy); }
+              g.restore();
+            });
+            // Fum de ràbia
+            if (mood > 0.55) { const u = (s.t * 1.8) % 1; g.fillStyle = `rgba(225,225,235,${0.4 * (1 - u) * mood})`; for (const d of [-1, 1]) for (let i = 0; i < 3; i++) { g.beginPath(); g.arc(d * (Wd + 18 + u * 74 + i * 14), yT - HU - u * 26 - i * 9, 12 + u * 17 - i * 2, 0, TAU); g.fill(); } }
+            g.restore();
+          }
+        };
+      }
+    });
+  </script>
+</body>
+</html>

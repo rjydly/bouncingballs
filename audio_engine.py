@@ -51,12 +51,45 @@ def _tone(inst, midi):
         y = np.diff(_noise.uniform(-1, 1, len(t) + 1)) * np.exp(-13 * t) * 0.5
         for k in (2637, 3520, 4699, 6272):
             y += 0.12 * np.sin(2 * np.pi * k * t + k) * np.exp(-11 * t)
+    elif inst == "thud":  # cop sec i greu
+        t = _t(0.35)
+        y = np.sin(2 * np.pi * (f / 2 * t + 2.2 * (1 - np.exp(-40 * t)))) * np.exp(-13 * t) * 1.3
+        y += _noise.uniform(-1, 1, len(t)) * np.exp(-90 * t) * 0.4
+    elif inst == "clank":  # metall contra metall
+        t = _t(0.45)
+        y = np.sin(2 * np.pi * (70 * t + 1.6 * (1 - np.exp(-45 * t)))) * np.exp(-15 * t) * 1.2
+        for k, a in ((523, 0.16), (1187, 0.2), (1931, 0.13), (3170, 0.08)):
+            y += a * np.sin(2 * np.pi * k * t + k) * np.exp(-(12 + k / 160) * t)
+        y += _noise.uniform(-1, 1, len(t)) * np.exp(-120 * t) * 0.5
+    elif inst == "bite":  # mossegada: dos clacs de dents molt junts
+        t = _t(0.32)
+        y = np.sin(2 * np.pi * (95 * t + 1.4 * (1 - np.exp(-55 * t)))) * np.exp(-17 * t) * 1.2
+        for d in (0.0, 0.028):
+            u = np.maximum(0, t - d)
+            y += (t >= d) * np.exp(-85 * u) * (_noise.uniform(-1, 1, len(t)) * 0.45 + 0.4 * np.sin(2 * np.pi * 1450 * u))
+    elif inst == "warp":  # xucla i esclata
+        t = _t(0.7)
+        y = np.sin(2 * np.pi * (45 * t + 6 * np.exp(-9 * t))) * np.exp(-6 * t) * 1.4
+        y += 0.25 * np.sin(2 * np.pi * (900 * t - 700 * t ** 2)) * np.exp(-14 * t)
     else:
         raise ValueError(f"Instrument desconegut: {inst}")
     attack = min(len(y), int(0.002 * SR))
     y[:attack] *= np.linspace(0, 1, attack)
     release = min(len(y), int(0.03 * SR))
     y[-release:] *= np.linspace(1, 0, release)
+    return y.astype(np.float32)
+
+
+def _long_tone(inst, midi, seconds):
+    """Sons que han de durar un temps concret: coixí de fons i pujada de tensió."""
+    f, t = 440.0 * 2 ** ((midi - 69) / 12), _t(seconds)
+    if inst == "drone":
+        y = sum(np.sin(2 * np.pi * f * h * t + h) / h ** 1.4 for h in (1, 1.004, 2, 2.01, 3, 4))
+        return (y * (0.16 + 0.04 * np.sin(2 * np.pi * 0.2 * t))).astype(np.float32)
+    u = t / seconds  # riser
+    y = np.sin(2 * np.pi * np.cumsum(f * 2 ** (3 * u ** 1.5)) / SR) * 0.4 + np.diff(_noise.uniform(-1, 1, len(t) + 1)) * 0.25
+    y *= u ** 2 * (0.75 + 0.25 * np.sin(2 * np.pi * np.cumsum(6 + 22 * u) / SR))
+    y[-int(0.01 * SR):] *= np.linspace(1, 0, int(0.01 * SR))
     return y.astype(np.float32)
 
 
@@ -82,7 +115,11 @@ def synthesize(events, duration, tts_audio=None, output_wav="audio.wav"):
         start = int(ev["time"] * SR)
         if start >= total:
             continue
-        tone = _tone(ev.get("inst", "marimba"), int(ev["midi"]))
+        inst, midi = ev.get("inst", "marimba"), int(ev["midi"])
+        if inst in ("drone", "riser"):
+            tone = _long_tone(inst, midi, ev.get("dur") or duration)
+        else:
+            tone = _tone(inst, midi)
         n = min(len(tone), total - start)
         angle = (ev.get("pan", 0.0) + 1) * np.pi / 4  # panorama de potència constant
         vel = min(1.2, ev.get("vel", 0.8)) * 0.35

@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>BounceLab · crusher</title>
+  <link rel="stylesheet" href="lib/engine.css">
+</head>
+<body>
+  <canvas id="canvas"></canvas>
+  <script src="lib/engine.js"></script>
+  <script src="lib/trap.js"></script>
+  <script>
+    // CRUSHER: 2, 3 o 4 pistons que es tanquen formant un polígon.
+    const { trap, metal, bolt, TAU, lerp, clamp, hsl } = BounceLab;
+    trap({
+      machine(rng, { R }) {
+        const n = rng.pick([2, 3, 4]), rot = n === 2 ? rng.pick([TAU / 12, -TAU / 12, TAU / 8, -TAU / 8]) : n === 3 ? TAU / 4 : TAU / 8   // cap barra tapa el comptador;
+        const T = 13, k = n > 2 ? Math.tan(Math.PI / n) : 0, full = { 2: 235, 3: 215, 4: 165 }[n];
+        const dirs = Array.from({ length: n }, (_, i) => [Math.cos(rot + i * TAU / n), Math.sin(rot + i * TAU / n)]);
+        const len = p => lerp(full * 0.30, full, p), openD = n === 2 ? 270 : 300, shutD = p => (n === 2 ? 70 : len(p) / k);
+        const geo = (c, p) => {                              // distància de cada placa i mida (les plaques es repleguen en tancar-se)
+          const cc = 0.55, d = c < cc ? lerp(openD, shutD(p), Math.pow(c / cc, 0.8)) : lerp(shutD(p), T + 2, (c - cc) / (1 - cc));
+          return [d, n === 2 ? len(p) : Math.min(len(p), Math.max(6, d * k))];
+        };
+        return {
+          name: `${n}-piston crusher`, catchC: 0.55, sound: 'clank',
+          build(c, p) { const [d, L] = geo(c, p); return dirs.map(([x, y]) => [x * d - y * L, y * d + x * L, x * d + y * L, y * d - x * L, T]); },
+          inside(x, y, p) { const d = shutD(p) + 4; return dirs.every(([a, b]) => x * a + y * b < d) && (n > 2 || Math.abs(-x * dirs[0][1] + y * dirs[0][0]) < len(p) * 0.96); },
+          back(g, s) { const [d] = geo(s.c, s.power); dirs.forEach(([x, y]) => { metal(g, x * d, y * d, x * 1300, y * 1300, 9, s.tension * 0.4); metal(g, x * (d + 6), y * (d + 6), x * (d + 46), y * (d + 46), 17, s.tension * 0.4); }); },
+          draw(g, s) {
+            s.caps.forEach(([ax, ay, bx, by, r]) => {
+              metal(g, ax, ay, bx, by, r, s.tension, s.aura, s.auraHue);
+              const m = Math.max(2, Math.round(Math.hypot(bx - ax, by - ay) / 34)); g.strokeStyle = 'rgba(20,20,30,.55)'; g.lineWidth = 2;
+              for (let i = 1; i < m; i++) { const x = lerp(ax, bx, i / m), y = lerp(ay, by, i / m), l = Math.hypot(bx - ax, by - ay), nx = -(by - ay) / l * r * 0.9, ny = (bx - ax) / l * r * 0.9; g.beginPath(); g.moveTo(x - nx, y - ny); g.lineTo(x + nx, y + ny); g.stroke(); }
+              bolt(g, ax, ay, 4); bolt(g, bx, by, 4);
+            });
+          }
+        };
+      }
+    });
+  </script>
+</body>
+</html>

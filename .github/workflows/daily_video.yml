@@ -13,6 +13,10 @@ on:
         type: choice
         options:
           - auto
+          - monster
+          - crusher
+          - cage
+          - blackhole
           - melody
           - shatter
           - chaos
